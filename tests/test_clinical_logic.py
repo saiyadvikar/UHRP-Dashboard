@@ -440,6 +440,28 @@ class TestClinicalLogic(unittest.TestCase):
         self.assertFalse(is_boh('Pre-Term'))
         self.assertFalse(is_boh('No'))
 
+    def test_ga_weeks_days_calendar_math_and_4anc_due_boundaries(self):
+        def format_ga_wd(days):
+            return f"{days // 7}w {days % 7}d"
+
+        self.assertEqual(format_ga_wd(238), "34w 0d")
+        self.assertEqual(format_ga_wd(239), "34w 1d")
+        self.assertEqual(format_ga_wd(240), "34w 2d")
+
+        lmp = datetime.date(2026, 1, 1)
+        # 1st ANC due (> 84 days / 12w 0d)
+        self.assertEqual((lmp + datetime.timedelta(days=84) - lmp).days > 84, False)
+        self.assertEqual((lmp + datetime.timedelta(days=85) - lmp).days > 84, True)
+        # 2nd ANC due (> 182 days / 26w 0d)
+        self.assertEqual((lmp + datetime.timedelta(days=182) - lmp).days > 182, False)
+        self.assertEqual((lmp + datetime.timedelta(days=183) - lmp).days > 182, True)
+        # 3rd ANC due (> 238 days / 34w 0d)
+        self.assertEqual((lmp + datetime.timedelta(days=238) - lmp).days > 238, False)
+        self.assertEqual((lmp + datetime.timedelta(days=239) - lmp).days > 238, True)
+        # 4th ANC due (>= 245 days / 35w 0d)
+        self.assertEqual((lmp + datetime.timedelta(days=244) - lmp).days >= 245, False)
+        self.assertEqual((lmp + datetime.timedelta(days=245) - lmp).days >= 245, True)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -191,6 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Helper: Robustly parse date string (supports DD-MM-YYYY, YYYY-MM-DD, YYYY/MM/DD)
+    // Canonical UTC Calendar Date Parser (prevents timezone/DST off-by-1-day errors)
     function parseDate(dateStr) {
         if (!dateStr || dateStr === '-' || dateStr === 'N/A' || dateStr === 'NaT' || dateStr === 'None' || dateStr === 'nan') return null;
         const clean = String(dateStr).split(' ')[0].trim();
@@ -201,19 +202,38 @@ document.addEventListener('DOMContentLoaded', () => {
                 const y = parseInt(parts[0], 10);
                 const m = parseInt(parts[1], 10) - 1;
                 const d = parseInt(parts[2], 10);
-                const dt = new Date(y, m, d);
+                if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+                const dt = new Date(Date.UTC(y, m, d));
                 return isNaN(dt.getTime()) ? null : dt;
             } else if (parts[2].length === 4) {
                 // DD-MM-YYYY
                 const d = parseInt(parts[0], 10);
                 const m = parseInt(parts[1], 10) - 1;
                 const y = parseInt(parts[2], 10);
-                const dt = new Date(y, m, d);
+                if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+                const dt = new Date(Date.UTC(y, m, d));
                 return isNaN(dt.getTime()) ? null : dt;
             }
         }
         const fallback = new Date(clean);
-        return isNaN(fallback.getTime()) ? null : fallback;
+        if (isNaN(fallback.getTime())) return null;
+        return new Date(Date.UTC(fallback.getUTCFullYear(), fallback.getUTCMonth(), fallback.getUTCDate()));
+    }
+
+    // Exact integer calendar day difference (laterDate - earlierDate) in UTC
+    function diffCalendarDays(laterDate, earlierDate) {
+        if (!laterDate || !earlierDate || isNaN(laterDate.getTime()) || isNaN(earlierDate.getTime())) return null;
+        const utcLater = Date.UTC(laterDate.getUTCFullYear(), laterDate.getUTCMonth(), laterDate.getUTCDate());
+        const utcEarlier = Date.UTC(earlierDate.getUTCFullYear(), earlierDate.getUTCMonth(), earlierDate.getUTCDate());
+        return Math.round((utcLater - utcEarlier) / 86400000);
+    }
+
+    // Format Gestational Age days as 'Xw Yd' (e.g. 34w 1d, 34w 0d)
+    function formatGaWeeksDays(totalDays) {
+        if (totalDays === null || totalDays === undefined || isNaN(totalDays) || totalDays < 0) return '—';
+        const w = Math.floor(totalDays / 7);
+        const d = totalDays % 7;
+        return `${w}w ${d}d`;
     }
 
     // Helper: Strip numerical census codes and asterisks from village name
@@ -1540,8 +1560,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const edd = parseDate(eddDateStr);
         if (!edd || isNaN(edd.getTime())) return false;
         const today = parseDate(DASHBOARD_DATA.gen_date) || new Date();
-        today.setHours(0, 0, 0, 0);
-        return edd < today;
+        return diffCalendarDays(today, edd) > 0;
     }
 
     // Client-side Column Sorting Function
@@ -1560,8 +1579,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 return (dateA - dateB) * dir;
             }
             if (col === 'ga') {
-                const gaA = getPatientCurrentGaWeeks(a) ?? -1;
-                const gaB = getPatientCurrentGaWeeks(b) ?? -1;
+                const gaA = getPatientCurrentGaDays(a) ?? -1;
+                const gaB = getPatientCurrentGaDays(b) ?? -1;
                 return (gaA - gaB) * dir;
             }
             if (typeof valA === 'number' && typeof valB === 'number') {
@@ -1990,13 +2009,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const vDates = (p.v_dates || []).map(parseDateDDMMYYYY).filter(Boolean);
         let c1 = 0, c2 = 0, c3 = 0, c4 = 0;
         vDates.forEach(vd => {
-            const diffDays = (vd - lmpDate) / (1000 * 60 * 60 * 24);
-            if (diffDays >= 0) {
-                const gaWeeks = diffDays / 7.0;
-                if (gaWeeks <= 12.0) c1 = 1;
-                else if (gaWeeks > 12.0 && gaWeeks <= 26.0) c2 = 1;
-                else if (gaWeeks > 26.0 && gaWeeks <= 34.0) c3 = 1;
-                else if (gaWeeks > 34.0) c4 = 1;
+            const diffDays = diffCalendarDays(vd, lmpDate);
+            if (diffDays !== null && diffDays >= 0) {
+                if (diffDays <= 84) c1 = 1;
+                else if (diffDays <= 182) c2 = 1;
+                else if (diffDays <= 238) c3 = 1;
+                else c4 = 1;
             }
         });
         return { c1, c2, c3, c4, all4: (c1 && c2 && c3 && c4) ? 1 : 0 };
@@ -4305,17 +4323,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Helper: Calculate gestational age in completed weeks based on LMP and reference event date
-    function getPatientCurrentGaWeeks(p) {
+    // Helper: Calculate exact gestational age in calendar days based on LMP and reference event date
+    function getPatientCurrentGaDays(p) {
         if (!p.lmp || p.lmp === '-' || p.lmp === 'N/A') return null;
         const lmpDate = parseDate(p.lmp);
         if (!lmpDate) return null;
 
-        // Reference date:
-        // 1. If maternal death -> Date of Death (extracted from p.mat) or del_date
-        // 2. If delivered -> Delivery Date (or EDD as fallback)
-        // 3. If abortion -> event occurred early (cap at 20 wks or use edd/gen_date)
-        // 4. If undelivered -> Date of Dashboard Generation Date (DASHBOARD_DATA.gen_date)
         let refDate = parseDate(DASHBOARD_DATA.gen_date) || new Date();
 
         const isMaternalDeath = (p.mat && p.mat !== 'No' && p.mat !== '-' && p.mat !== '') || (p.mat_death === true);
@@ -4332,24 +4345,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 deathDate = parseDate(p.del_date);
             }
             if (deathDate) {
-                refDate = deathDate;
-                const diffMs = refDate.getTime() - lmpDate.getTime();
-                const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-                if (diffDays < 0) return null;
-                return Math.floor(diffDays / 7);
+                const diffDays = diffCalendarDays(deathDate, lmpDate);
+                return (diffDays !== null && diffDays >= 0) ? diffDays : null;
             }
         }
 
         if (isAbortion) {
-            // In abortion cases, date of abortion is not available.
-            // Freeze GA to the GA of the last recorded ANC visit.
             let lastVisitDate = null;
             const vDates = p.v_dates || [];
             for (let i = vDates.length - 1; i >= 0; i--) {
                 const dStr = vDates[i];
                 if (dStr && dStr !== '-' && dStr !== 'None' && dStr !== 'nan' && dStr.trim() !== '') {
                     const parsed = parseDate(dStr);
-                    if (parsed && !isNaN(parsed.getTime())) {
+                    if (parsed) {
                         lastVisitDate = parsed;
                         break;
                     }
@@ -4357,23 +4365,15 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (!lastVisitDate && p.reg && p.reg !== '-' && p.reg !== 'None' && p.reg !== 'nan') {
                 const parsedReg = parseDate(p.reg);
-                if (parsedReg && !isNaN(parsedReg.getTime())) {
-                    lastVisitDate = parsedReg;
-                }
+                if (parsedReg) lastVisitDate = parsedReg;
             }
-
             if (lastVisitDate) {
-                const diffMs = lastVisitDate.getTime() - lmpDate.getTime();
-                const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-                if (diffDays >= 0) {
-                    return Math.floor(diffDays / 7);
-                }
+                const diffDays = diffCalendarDays(lastVisitDate, lmpDate);
+                if (diffDays !== null && diffDays >= 0) return diffDays;
             }
-            // Fallback: if no visit date or reg date recorded, calculate to gen_date capped at 20 wks
-            const diffMs = refDate.getTime() - lmpDate.getTime();
-            const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-            const calculatedWeeks = Math.floor(diffDays / 7);
-            return (calculatedWeeks >= 0 && calculatedWeeks <= 20) ? calculatedWeeks : 12;
+            const fallbackDays = diffCalendarDays(refDate, lmpDate);
+            if (fallbackDays === null) return null;
+            return (fallbackDays >= 0 && fallbackDays <= 140) ? fallbackDays : 84;
         }
 
         if (isDelivered) {
@@ -4386,42 +4386,50 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        const diffMs = refDate.getTime() - lmpDate.getTime();
-        const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        if (diffDays < 0) return null;
-        return Math.floor(diffDays / 7);
+        const diffDays = diffCalendarDays(refDate, lmpDate);
+        if (diffDays === null || diffDays < 0) return null;
+        return diffDays;
+    }
+
+    // Helper: Calculate gestational age in completed weeks based on LMP and reference event date
+    function getPatientCurrentGaWeeks(p) {
+        const days = getPatientCurrentGaDays(p);
+        return days !== null ? Math.floor(days / 7) : null;
     }
 
     // Helper: Categorize patient into 3 Trimesters
     function getPatientTrimester(p) {
-        const weeks = getPatientCurrentGaWeeks(p);
-        if (weeks === null) return 'unknown';
-        if (weeks <= 12) return 'T1';
-        if (weeks <= 28) return 'T2';
+        const days = getPatientCurrentGaDays(p);
+        if (days === null) return 'unknown';
+        if (days <= 84) return 'T1';
+        if (days <= 196) return 'T2';
         return 'T3';
     }
 
-    // Helper: Format Gestational Age for Line List Table cell
+    // Helper: Format Gestational Age for Line List Table cell, Drawer & Mobile Card (e.g. 34w 1d)
     function getPatientGaDisplay(p) {
-        const weeks = getPatientCurrentGaWeeks(p);
-        if (weeks === null) return '—';
+        const days = getPatientCurrentGaDays(p);
+        if (days === null) return '—';
+        const gaText = formatGaWeeksDays(days);
+        const weeks = Math.floor(days / 7);
+        const remDays = days % 7;
         const isMaternalDeath = (p.mat && p.mat !== 'No' && p.mat !== '-' && p.mat !== '') || (p.mat_death === true);
         const isDelivered = (p.del === 1 || (p.del_date && p.del_date !== '-'));
         const isAbortion = (p.del === 2 || p.is_abortion === 1);
 
         if (isMaternalDeath) {
-            return `<span class="badge-ga" style="background:#450a0a; color:#fecaca; border:1px solid #dc2626;" title="Maternal Death at ~${weeks} Wks GA">${weeks} Wks</span>`;
+            return `<span class="badge-ga" style="background:#450a0a; color:#fecaca; border:1px solid #dc2626;" title="Maternal Death at ${weeks}w ${remDays}d GA">${gaText}</span>`;
         }
         if (isAbortion) {
-            return `<span class="badge-ga" style="background:#fee2e2; color:#991b1b; border:1px solid #fecaca;" title="Abortion (GA frozen at last ANC visit: ${weeks} Wks)">${weeks} Wks</span>`;
+            return `<span class="badge-ga" style="background:#fee2e2; color:#991b1b; border:1px solid #fecaca;" title="Abortion (GA frozen at last ANC visit: ${gaText})">${gaText}</span>`;
         }
         if (isDelivered) {
-            return `<span class="badge-ga delivered" title="Delivered (~${weeks} Wks GA)">${weeks} Wks</span>`;
+            return `<span class="badge-ga delivered" title="Delivered (${weeks}w ${remDays}d GA)">${gaText}</span>`;
         }
         let tClass = 't1';
-        if (weeks > 28) tClass = 't3';
-        else if (weeks > 12) tClass = 't2';
-        return `<span class="badge-ga ${tClass}" title="${weeks} Weeks Gestational Age (Trimester ${tClass.toUpperCase()})">${weeks} Wks</span>`;
+        if (days > 196) tClass = 't3';
+        else if (days > 84) tClass = 't2';
+        return `<span class="badge-ga ${tClass}" title="${weeks} Weeks ${remDays} Days Gestational Age (Trimester ${tClass.toUpperCase()})">${gaText}</span>`;
     }
 
     // Helper: Determine Trimester when Risk Factor was Diagnosed (Severe Anemia & PIH only)
@@ -4508,7 +4516,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return 'T3';
     }
 
-    // Helper: Check if an active pregnant woman has crossed an ANC window without an updated visit
+    // Helper: Check if an active pregnant woman has crossed an ANC window without an updated visit (exact calendar days)
     function isPatientAncWindowDue(p, windowKey) {
         if (!p) return false;
         const isDead = isMaternalDeath(p);
@@ -4516,8 +4524,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const isDel = (!isDead && !isAb && (p.del === 1 || p.del === '1' || (p.del_date && p.del_date !== '-')));
         if (isDead || isAb || isDel) return false;
 
-        const ga = getPatientCurrentGaWeeks(p);
-        if (ga === null) return false;
+        const days = getPatientCurrentGaDays(p);
+        if (days === null) return false;
 
         const gaCheck = check4AncByGestationalAge(p);
         const hasC1 = (p.c1 === 1 || gaCheck.c1 === 1);
@@ -4525,10 +4533,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const hasC3 = (p.c3 === 1 || gaCheck.c3 === 1);
         const hasC4 = (p.c4 === 1 || gaCheck.c4 === 1);
 
-        if (windowKey === 'anc1_due') return ga > 12.0 && !hasC1;
-        if (windowKey === 'anc2_due') return ga > 26.0 && !hasC2;
-        if (windowKey === 'anc3_due') return ga > 34.0 && !hasC3;
-        if (windowKey === 'anc4_due') return ga >= 35.0 && !hasC4;
+        if (windowKey === 'anc1_due') return days > 84 && !hasC1;   // > 12w 0d
+        if (windowKey === 'anc2_due') return days > 182 && !hasC2;  // > 26w 0d
+        if (windowKey === 'anc3_due') return days > 238 && !hasC3;  // > 34w 0d
+        if (windowKey === 'anc4_due') return days >= 245 && !hasC4; // >= 35w 0d
         return false;
     }
 
@@ -4868,14 +4876,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const lmpDate = parseDate(p.lmp);
         const visitDate = parseDate(rawVisitDate);
-        if (!lmpDate || !visitDate || isNaN(lmpDate.getTime()) || isNaN(visitDate.getTime())) return '-';
+        if (!lmpDate || !visitDate) return '-';
 
-        const diffMs = visitDate.getTime() - lmpDate.getTime();
-        const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-        if (diffDays < 0) return '-';
+        const diffDays = diffCalendarDays(visitDate, lmpDate);
+        if (diffDays === null || diffDays < 0) return '-';
 
-        const weeks = Math.floor(diffDays / 7);
-        return `${weeks} Wks`;
+        return formatGaWeeksDays(diffDays);
     }
 
     // Render 12-Visit Attendance Timeline Grid
