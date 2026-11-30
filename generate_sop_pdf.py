@@ -5,6 +5,7 @@ Integrates directly with update_dashboard.py via build_sop_pdf(sop_path).
 """
 import os
 import sys
+import json
 import datetime
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -34,9 +35,10 @@ LIGHT_GRAY = colors.HexColor('#f8fafc')
 
 class NumberedCanvas(canvas.Canvas):
     """Canvas that computes total pages dynamically and adds header/footer."""
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, district_name="District Maternal Health Registry", **kwargs):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
+        self.district_name = district_name
 
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
@@ -58,14 +60,14 @@ class NumberedCanvas(canvas.Canvas):
         # Header (pages > 1)
         if self._pageNumber > 1:
             self.drawString(40, A4[1] - 30, "UHRP Care Dashboard — Clinical SOP & Technical Architecture Guide")
-            self.drawRightString(A4[0] - 40, A4[1] - 30, "West Nimar (Khargone)")
+            self.drawRightString(A4[0] - 40, A4[1] - 30, self.district_name)
             self.setStrokeColor(BORDER_COLOR)
             self.setLineWidth(0.5)
             self.line(40, A4[1] - 34, A4[0] - 40, A4[1] - 34)
 
         # Footer (all pages)
         page_str = f"Page {self._pageNumber} of {total_pages}"
-        self.drawString(40, 25, "National Health Mission • Dept. of Health & Family Welfare, MP • Sankalp")
+        self.drawString(40, 25, "National Health Mission • Dept. of Health & Family Welfare • Sankalp")
         self.drawRightString(A4[0] - 40, 25, page_str)
         self.setStrokeColor(BORDER_COLOR)
         self.setLineWidth(0.5)
@@ -74,9 +76,37 @@ class NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
-def build_sop_pdf(output_path=None):
+def _load_district_metadata():
+    """Fallback reader to extract district_name and blocks from data.js if not passed in."""
+    data_js_path = os.path.join(WORKSPACE, "data.js")
+    if not os.path.exists(data_js_path):
+        return None, None
+    try:
+        with open(data_js_path, "r", encoding="utf-8") as f:
+            raw = f.read()
+        idx = raw.find("const DASHBOARD_DATA = ")
+        if idx == -1:
+            return None, None
+        json_str = raw[idx + len("const DASHBOARD_DATA = "):].strip().rstrip(";")
+        data = json.loads(json_str)
+        return data.get("district_name"), data.get("blocks")
+    except Exception:
+        return None, None
+
+
+def build_sop_pdf(output_path=None, district_name=None, blocks=None):
     if output_path is None:
         output_path = os.path.join(WORKSPACE, "UHRP_Dashboard_SOP.pdf")
+
+    if district_name is None or blocks is None:
+        js_dist, js_blocks = _load_district_metadata()
+        if district_name is None:
+            district_name = js_dist
+        if blocks is None:
+            blocks = js_blocks
+
+    dist_display = district_name if district_name else "District Maternal Health Registry"
+    blocks_list = [b for b in (blocks or []) if b]
 
     # Document Setup (margins: 40pt)
     doc = SimpleDocTemplate(
@@ -215,7 +245,7 @@ def build_sop_pdf(output_path=None):
     # -------------------------------------------------------------------------
     meta_box = [
         [
-            Paragraph("<b>DISTRICT:</b> West Nimar (Khargone), MP", table_cell_style),
+            Paragraph(f"<b>DISTRICT:</b> {dist_display}", table_cell_style),
             Paragraph("<b>DEVELOPER:</b> Dr. Vikar Saiyad (Sankalp)", table_cell_style),
             Paragraph(f"<b>DATE:</b> {datetime.datetime.now().strftime('%d-%m-%Y')}", table_cell_style)
         ],
@@ -244,9 +274,14 @@ def build_sop_pdf(output_path=None):
     # -------------------------------------------------------------------------
     # SECTION 1: EXECUTIVE OVERVIEW & CARE CASCADE
     # -------------------------------------------------------------------------
+    blocks_clause = (
+        f"the {len(blocks_list)} administrative blocks of {dist_display} ({', '.join(blocks_list)})"
+        if blocks_list
+        else f"the administrative blocks of {dist_display}"
+    )
     story.append(Paragraph("1. Executive Overview & Maternal Health Mission", h1_style))
     story.append(Paragraph(
-        "The Ultra High Risk Pregnancy (UHRP) Care Dashboard is an operational decision-support command center deployed across the 9 administrative blocks of West Nimar (Khargone) district, Madhya Pradesh (Barwaha, Bhagwanpura, Bhikangaon, Gogaon, Jhiranya, Kasrawad, Khargone, Maheshwar, and Segaon). Its objective is the systematic reduction of maternal mortality and neonatal deaths by identifying pregnant women with clinical red flags, tracking longitudinal hemoglobin and blood pressure trajectories across 12 Antenatal Care (ANC) visits, ensuring timely parenteral iron / antihypertensive therapies, and orchestrating planned institutional deliveries.",
+        f"The Ultra High Risk Pregnancy (UHRP) Care Dashboard is an operational decision-support command center deployed across {blocks_clause}. Its objective is the systematic reduction of maternal mortality and neonatal deaths by identifying pregnant women with clinical red flags, tracking longitudinal hemoglobin and blood pressure trajectories across 12 Antenatal Care (ANC) visits, ensuring timely parenteral iron / antihypertensive therapies, and orchestrating planned institutional deliveries.",
         body_style
     ))
 
@@ -449,7 +484,7 @@ def build_sop_pdf(output_path=None):
     story.append(Paragraph("1. Open <code>index.html</code> in any modern browser (Chrome, Edge, Safari, Firefox) to verify KPI counts and charts.", bullet_style))
     story.append(Paragraph("2. Push commits to GitHub repository to automatically publish updates to GitHub Pages.", bullet_style))
 
-    doc.build(story, canvasmaker=NumberedCanvas)
+    doc.build(story, canvasmaker=lambda *args, **kwargs: NumberedCanvas(*args, district_name=dist_display, **kwargs))
     print(f"SUCCESS: Generated PDF documentation: {output_path}")
 
 if __name__ == "__main__":

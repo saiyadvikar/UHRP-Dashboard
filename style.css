@@ -5294,6 +5294,25 @@ tr.expandable-row.expanded-row-active {
     border-top: 2px solid #0f172a;
 }
 
+/* Table 3 Condition Group Separators (Moderate Anemia | Severe Anemia | High BP PIH) */
+#table-anmol-uhrp thead th.th-mod-anemia,
+#table-anmol-uhrp thead th.th-sev-anemia,
+#table-anmol-uhrp thead th.th-pih,
+#table-anmol-uhrp thead tr:nth-child(2) th:nth-child(1),
+#table-anmol-uhrp thead tr:nth-child(2) th:nth-child(3),
+#table-anmol-uhrp thead tr:nth-child(2) th:nth-child(5),
+#table-anmol-uhrp thead tr:nth-child(3) th:nth-child(1),
+#table-anmol-uhrp thead tr:nth-child(3) th:nth-child(5),
+#table-anmol-uhrp thead tr:nth-child(3) th:nth-child(9),
+#table-anmol-uhrp tbody td:nth-child(5),
+#table-anmol-uhrp tbody td:nth-child(9),
+#table-anmol-uhrp tbody td:nth-child(13),
+#table-anmol-uhrp tfoot td:nth-child(4),
+#table-anmol-uhrp tfoot td:nth-child(8),
+#table-anmol-uhrp tfoot td:nth-child(12) {
+    border-left: 2.5px solid #334155 !important;
+}
+
 /* ==========================================================================
    High-Contrast Conditional Formatting Cells (Deep Ink on Soft Luminous Tints)
    ========================================================================== */

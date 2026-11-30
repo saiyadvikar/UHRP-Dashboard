@@ -672,14 +672,15 @@ def categorize_delivery_facility(fac_name, fac_type, place_val):
         return 'PHC'
     return 'Public Facility'
 
-def map_delivery_place(row):
+def map_delivery_place(row, home_district=''):
     place = clean_str(row.get('Place of Delivery', ''))
     fac_type = clean_str(row.get('Facility Type(Govt/Pvt)', ''))
     district = clean_str(row.get('District', ''))
 
     if not place or place == 'nan': return 'Not Delivered'
     if 'out of state' in place: return 'Out of District'
-    if district and 'khargone' not in district and 'west nimar' not in district and district not in ('nan', ''):
+    home_dist_lower = home_district.strip().lower() if home_district else ''
+    if district and district not in ('nan', '') and home_dist_lower and home_dist_lower not in district:
         return 'Out of District'
     if 'home' in place: return 'Home'
     if any(w in place for w in ['in-transit', 'transit', 'way']): return 'On the Way'
@@ -737,6 +738,23 @@ def main():
         hrp_frames.append(df)
 
     df_hrp = pd.concat(hrp_frames, ignore_index=True)
+
+    # Auto-detect District & Blocks from Excel data
+    district_name = "District"
+    if 'District Name' in df_hrp.columns:
+        valid_districts = df_hrp['District Name'].dropna().astype(str).str.strip()
+        valid_districts = valid_districts[~valid_districts.str.lower().isin(['', 'nan', 'none', 'unknown'])]
+        if not valid_districts.empty:
+            district_name = valid_districts.value_counts().idxmax().title()
+
+    blocks_list = []
+    if 'Health Block Name' in df_hrp.columns:
+        valid_blocks = df_hrp['Health Block Name'].dropna().astype(str).str.strip()
+        valid_blocks = valid_blocks[~valid_blocks.str.lower().isin(['', 'nan', 'none', 'unknown'])]
+        blocks_list = sorted(valid_blocks.str.title().unique().tolist())
+
+    print(f"  Auto-detected District: {district_name} | Blocks ({len(blocks_list)}): {blocks_list}")
+
     # Recalculate raw counts per fiscal year
     for fy_val, count in df_hrp['Year'].value_counts().items():
         hrp_raw_counts[str(fy_val)] = int(count)
@@ -824,7 +842,7 @@ def main():
     # STEP 3: MAP DELIVERY PLACES & MONTHS
     # ===================================================================
     print("\n[3/5] Mapping delivery places...")
-    df_risk['delivery_place'] = df_risk.apply(map_delivery_place, axis=1)
+    df_risk['delivery_place'] = df_risk.apply(lambda r: map_delivery_place(r, home_district=district_name), axis=1)
     df_risk['reg_date'] = pd.to_datetime(df_risk['PW Registration Date'], errors='coerce')
     df_risk['reg_month'] = df_risk['reg_date'].dt.to_period('M').astype(str).replace('NaT', 'Unknown')
     df_risk['is_delivered'] = df_risk['delivery_place'] != 'Not Delivered'
@@ -1765,6 +1783,8 @@ def main():
 
     data_object = {
         'gen_date': datetime.datetime.now().strftime('%d-%m-%Y'),
+        'district_name': district_name,
+        'blocks': blocks_list,
         'hrp_raw_counts': hrp_raw_counts,
         'anc_counts': anc_counts,
         'monthly_delivery_stats': monthly_delivery_stats,
@@ -1789,7 +1809,7 @@ def main():
     try:
         import generate_sop_pdf
         sop_path = os.path.join(WORKSPACE, "UHRP_Dashboard_SOP.pdf")
-        generate_sop_pdf.build_sop_pdf(sop_path)
+        generate_sop_pdf.build_sop_pdf(sop_path, district_name=district_name, blocks=blocks_list)
     except Exception as e:
         print(f"  WARNING: Could not generate SOP PDF: {e}")
 

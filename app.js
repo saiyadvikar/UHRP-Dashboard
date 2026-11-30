@@ -461,9 +461,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // Dynamically Populate Block Dropdown based on Available Data
+    function updateBlockDropdown() {
+        const blockSelect = document.getElementById(elementIds.block);
+        if (!blockSelect) return;
+        const currentVal = blockSelect.value;
+
+        const dData = typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {});
+        let blocks = Array.isArray(dData.blocks) ? dData.blocks.filter(b => b && b !== 'Unknown' && b !== 'N/A') : [];
+        if (blocks.length === 0) {
+            const found = new Set();
+            [...(dData.anc_patients || []), ...(dData.patients || [])].forEach(p => {
+                if (p.b && p.b !== 'Unknown' && p.b !== 'N/A') found.add(p.b.trim());
+            });
+            blocks = Array.from(found).sort();
+        } else {
+            blocks = [...blocks].sort();
+        }
+
+        blockSelect.innerHTML = '<option value="All">All Blocks</option>' +
+            blocks.map(b => `<option value="${b}">${b}</option>`).join('');
+
+        if (blocks.includes(currentVal)) {
+            blockSelect.value = currentVal;
+        } else {
+            blockSelect.value = 'All';
+        }
+
+        const loaderSubtitle = document.getElementById('uhrp-loader-subtitle');
+        if (loaderSubtitle && dData.district_name) {
+            loaderSubtitle.textContent = `District ${dData.district_name} • NHM`;
+        }
+    }
+
     // Setup Dropdowns
     function setupDropdowns() {
         updateYearDropdown();
+        updateBlockDropdown();
         buildHierarchyMappings();
         updatePhcDropdown('All');
         updateSubcenterDropdown('All', 'All');
@@ -1906,11 +1940,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const allAncPatients = dData.anc_patients || [];
 
         if (blockVal === 'All') {
-            const units = ['Barwaha', 'Bhagwanpura', 'Bhikangaon', 'Gogaon', 'Jhiranya', 'Kasrawad', 'Khargone', 'Maheshwar', 'Segaon'];
+            let units = Array.isArray(dData.blocks) ? dData.blocks.filter(b => b && b !== 'Unknown' && b !== 'N/A') : [];
+            if (units.length === 0) {
+                const found = new Set();
+                [...allAncPatients, ...allPatients].forEach(p => {
+                    if (p.b && p.b !== 'Unknown' && p.b !== 'N/A') found.add(p.b.trim());
+                });
+                units = Array.from(found).sort();
+            } else {
+                units = [...units].sort();
+            }
+            const distLabel = dData.district_name ? ` (${dData.district_name})` : '';
             return {
                 level: 'block',
                 headerLabel: 'BLOCK NAME',
-                scopeLabel: 'District Scope: All 9 Blocks (Khargone)',
+                scopeLabel: `District Scope: All ${units.length} Blocks${distLabel}`,
                 units: units,
                 filterFn: (p, unit) => (p.b || '').toLowerCase() === unit.toLowerCase()
             };
@@ -2034,6 +2078,12 @@ document.addEventListener('DOMContentLoaded', () => {
         // Update Location Breadcrumb Banner
         const bcTextEl = document.getElementById('dpmu-breadcrumb-text');
         if (bcTextEl) bcTextEl.textContent = locInfo.scopeLabel;
+
+        // Update Table 3 Header with Selected Financial Year
+        const titleUhrp = document.getElementById('title-anmol-uhrp');
+        if (titleUhrp) {
+            titleUhrp.textContent = `Status of HRP identification and Management (FY ${dpmuSelectedYear})`;
+        }
 
         // Update Table Location Column Header Labels
         const uhrpLocTh = document.getElementById('th-uhrp-loc-label');
@@ -2553,11 +2603,22 @@ document.addEventListener('DOMContentLoaded', () => {
         const phcVal = document.getElementById(elementIds.phc)?.value || 'All';
         const subVal = document.getElementById(elementIds.subcenter)?.value || 'All';
 
+        const dData = typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {});
+        const ancPatients = dData.anc_patients || [];
+
         // Update breadcrumb
         const bcEl = document.getElementById('sankalp-breadcrumb-text');
         if (bcEl) {
+            let blockCount = Array.isArray(dData.blocks) ? dData.blocks.length : 0;
+            if (blockCount === 0) {
+                const bSet = new Set();
+                ancPatients.forEach(p => { if (p.b && p.b !== 'Unknown' && p.b !== 'N/A') bSet.add(p.b.trim()); });
+                blockCount = bSet.size;
+            }
+            const distLabel = dData.district_name ? ` (${dData.district_name})` : '';
+            const allBlocksLabel = blockCount > 0 ? `All ${blockCount} Blocks${distLabel}` : `All Blocks${distLabel}`;
             const scopeParts = [];
-            scopeParts.push(blockVal === 'All' ? 'All 9 Blocks (Khargone)' : `${blockVal} Block`);
+            scopeParts.push(blockVal === 'All' ? allBlocksLabel : `${blockVal} Block`);
             if (phcVal !== 'All') scopeParts.push(cleanPhcName(phcVal));
             if (subVal !== 'All') scopeParts.push(subVal);
             scopeParts.push(`FY: ${yearVal}`);
@@ -2566,9 +2627,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const refDate = new Date();
         refDate.setHours(0, 0, 0, 0);
-
-        const dData = typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {});
-        const ancPatients = dData.anc_patients || [];
 
         const pool = ancPatients.filter(p => {
             if (yearVal !== 'All' && p.y !== yearVal) return false;
