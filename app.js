@@ -3861,22 +3861,75 @@ document.addEventListener('DOMContentLoaded', () => {
         checkChip('delivery', '0');
     }
 
+    // Shared Cohort & KPI Filter Helpers (Ensures Line List & Excel Export always match 100%)
+    function getTabPatients(tabKey, filteredBase) {
+        const base = filteredBase || getFilteredPatients();
+        if (tabKey === 'anc') {
+            return getFilteredAncPatients();
+        } else if (tabKey === 'all') {
+            return base.filter(p => p.uhrp === 1 || (p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.bh === 1));
+        } else if (tabKey === 'ma') {
+            return base.filter(p => p.ma === 1);
+        }
+        return base.filter(p => p[tabKey] === 1);
+    }
+
+    function applyKpiFilter(patientsList, tabKey) {
+        if (!kpiFilter) return patientsList;
+        if (kpiFilter === 'missed_anc') {
+            return patientsList.filter(p => checkConsecutiveMissedAnc(p).hasMissed);
+        } else if (kpiFilter === 'mo_pending') {
+            return patientsList.filter(p => !hasMoVisit(p));
+        } else if (kpiFilter === 'pending_mgmt') {
+            return patientsList.filter(p => !isManagementDone(p, tabKey));
+        } else if (kpiFilter === 'unresolved') {
+            return patientsList.filter(p => {
+                if (tabKey === 'sa' || tabKey === 'ma' || tabKey === 'sc' || tabKey === 'all' || tabKey === 'anc') {
+                    const status = getPatientClinicalStatus(p, tabKey === 'anc' ? 'sa' : tabKey);
+                    if (status === 'severe' || (tabKey === 'ma' && status === 'moderate')) return true;
+                    if (tabKey === 'sa' && status !== 'resolved' && status !== 'mild') return true;
+                    return false;
+                } else if (tabKey === 'pi') {
+                    const status = getPatientClinicalStatus(p, 'pi');
+                    return status === 'uncontrolled' || hasPreEclampsia(p);
+                } else {
+                    return p.del === 0;
+                }
+            });
+        } else if (kpiFilter === 'preeclampsia') {
+            return patientsList.filter(p => hasPreEclampsia(p));
+        } else if (kpiFilter === 'uhrp') {
+            return patientsList.filter(p => p.uhrp === 1 || p.hrp === 1);
+        } else if (kpiFilter === 'overdue') {
+            return patientsList.filter(p => isEddOverdue(p));
+        } else if (tabKey === 'all' && ['sa', 'pi', 'gd', 'ls', 'sc', 'tp', 'bh'].includes(kpiFilter)) {
+            return patientsList.filter(p => p[kpiFilter] === 1);
+        } else if (['sa', 'ma', 'sc', 'anc', 'all'].includes(tabKey)) {
+            if (kpiFilter === 'moderate') {
+                return patientsList.filter(p => {
+                    const status = getPatientClinicalStatus(p, tabKey);
+                    return status === 'moderate' || (p.ma === 1 && status !== 'severe' && status !== 'resolved' && status !== 'mild');
+                });
+            } else if (kpiFilter === 'severe') {
+                return patientsList.filter(p => {
+                    const status = getPatientClinicalStatus(p, tabKey);
+                    return status === 'severe' || (p.sa === 1 && status !== 'moderate' && status !== 'resolved' && status !== 'mild');
+                });
+            }
+            return patientsList.filter(p => getPatientClinicalStatus(p, tabKey) === kpiFilter);
+        } else if (tabKey === 'pi') {
+            return patientsList.filter(p => getPatientClinicalStatus(p, 'pi') === kpiFilter);
+        }
+        return patientsList;
+    }
+
     // Render Table Line List
     function renderLineList() {
         updateFilterChipActiveStates();
         const filtered = getFilteredPatients();
         updateRiskCards(filtered);
 
-        let tabPatients = [];
-        if (currentTab === 'anc') {
-            tabPatients = getFilteredAncPatients();
-        } else if (currentTab === 'all') {
-            tabPatients = filtered.filter(p => p.uhrp === 1 || (p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.bh === 1));
-        } else if (currentTab === 'ma') {
-            tabPatients = filtered.filter(p => p.ma === 1);
-        } else {
-            tabPatients = filtered.filter(p => p[currentTab] === 1);
-        }
+        const tabPatients = getTabPatients(currentTab, filtered);
 
         // Management Status Filter (SA, MA, PI, GD)
         const mgmtWrapper = document.getElementById('mgmt-filter-wrapper');
@@ -3899,54 +3952,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         renderKpiCards(mgmtFilteredPatients);
 
-        let kpiFilteredPatients = mgmtFilteredPatients;
-        if (kpiFilter) {
-            if (kpiFilter === 'missed_anc') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => checkConsecutiveMissedAnc(p).hasMissed);
-            } else if (kpiFilter === 'mo_pending') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => !hasMoVisit(p));
-            } else if (kpiFilter === 'pending_mgmt') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => !isManagementDone(p, currentTab));
-            } else if (kpiFilter === 'unresolved') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => {
-                    if (currentTab === 'sa' || currentTab === 'ma' || currentTab === 'sc' || currentTab === 'all' || currentTab === 'anc') {
-                        const status = getPatientClinicalStatus(p, currentTab === 'anc' ? 'sa' : currentTab);
-                        if (status === 'severe' || (currentTab === 'ma' && status === 'moderate')) return true;
-                        if (currentTab === 'sa' && status !== 'resolved' && status !== 'mild') return true;
-                        return false;
-                    } else if (currentTab === 'pi') {
-                        const status = getPatientClinicalStatus(p, 'pi');
-                        return status === 'uncontrolled' || hasPreEclampsia(p);
-                    } else {
-                        return p.del === 0;
-                    }
-                });
-            } else if (kpiFilter === 'preeclampsia') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => hasPreEclampsia(p));
-            } else if (kpiFilter === 'uhrp') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => p.uhrp === 1 || p.hrp === 1);
-            } else if (kpiFilter === 'overdue') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => isEddOverdue(p));
-            } else if (currentTab === 'all' && ['sa', 'pi', 'gd', 'ls', 'sc', 'tp', 'bh'].includes(kpiFilter)) {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => p[kpiFilter] === 1);
-            } else if (['sa', 'ma', 'sc', 'anc', 'all'].includes(currentTab)) {
-                if (kpiFilter === 'moderate') {
-                    kpiFilteredPatients = mgmtFilteredPatients.filter(p => {
-                        const status = getPatientClinicalStatus(p, currentTab);
-                        return status === 'moderate' || (p.ma === 1 && status !== 'severe' && status !== 'resolved' && status !== 'mild');
-                    });
-                } else if (kpiFilter === 'severe') {
-                    kpiFilteredPatients = mgmtFilteredPatients.filter(p => {
-                        const status = getPatientClinicalStatus(p, currentTab);
-                        return status === 'severe' || (p.sa === 1 && status !== 'moderate' && status !== 'resolved' && status !== 'mild');
-                    });
-                } else {
-                    kpiFilteredPatients = mgmtFilteredPatients.filter(p => getPatientClinicalStatus(p, currentTab) === kpiFilter);
-                }
-            } else if (currentTab === 'pi') {
-                kpiFilteredPatients = mgmtFilteredPatients.filter(p => getPatientClinicalStatus(p, 'pi') === kpiFilter);
-            }
-        }
+        const kpiFilteredPatients = applyKpiFilter(mgmtFilteredPatients, currentTab);
 
         renderTrimesterKpiCards(kpiFilteredPatients);
 
@@ -5093,47 +5099,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Download Tab / Cohort Excel
     function exportToExcel(tabKey) {
         const key = tabKey || currentTab;
-        let exportData = [];
-
-        if (key === 'anc') {
-            exportData = getFilteredAncPatients();
-        } else if (key === 'all') {
-            exportData = getFilteredPatients();
-        } else if (key === 'ma') {
-            exportData = getFilteredPatients().filter(p => p.ma === 1);
-        } else {
-            exportData = getFilteredPatients().filter(p => p[key] === 1);
-        }
-
-        if (kpiFilter) {
-            if (kpiFilter === 'missed_anc') {
-                exportData = exportData.filter(p => checkConsecutiveMissedAnc(p).hasMissed);
-            } else if (kpiFilter === 'preeclampsia') {
-                exportData = exportData.filter(p => hasPreEclampsia(p));
-            } else if (kpiFilter === 'mo_pending') {
-                exportData = exportData.filter(p => !hasMoVisit(p));
-            } else if (kpiFilter === 'uhrp') {
-                exportData = exportData.filter(p => p.uhrp === 1 || p.hrp === 1);
-            } else if (kpiFilter === 'overdue') {
-                exportData = exportData.filter(p => isEddOverdue(p));
-            } else if (['sa', 'ma', 'sc', 'anc', 'all'].includes(key)) {
-                if (kpiFilter === 'moderate') {
-                    exportData = exportData.filter(p => {
-                        const status = getPatientClinicalStatus(p, key);
-                        return status === 'moderate' || (p.ma === 1 && status !== 'severe' && status !== 'resolved' && status !== 'mild');
-                    });
-                } else if (kpiFilter === 'severe') {
-                    exportData = exportData.filter(p => {
-                        const status = getPatientClinicalStatus(p, key);
-                        return status === 'severe' || (p.sa === 1 && status !== 'moderate' && status !== 'resolved' && status !== 'mild');
-                    });
-                } else {
-                    exportData = exportData.filter(p => getPatientClinicalStatus(p, key) === kpiFilter);
-                }
-            } else if (key === 'pi') {
-                exportData = exportData.filter(p => getPatientClinicalStatus(p, key) === kpiFilter);
-            }
-        }
+        let exportData = getTabPatients(key);
+        exportData = applyKpiFilter(exportData, key);
 
         if (trimesterFilter) {
             if (trimesterFilter.startsWith('anc')) {
