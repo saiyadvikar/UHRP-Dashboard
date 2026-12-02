@@ -405,17 +405,26 @@ class TestClinicalLogic(unittest.TestCase):
     # 5. Updated Clinical Logic (Management >= 3 IS doses, GDM >= 140, BOH Col AC)
     # ---------------------------------------------------------
     def test_anemia_management_done_requires_3_is_doses_or_fcm_or_bt(self):
-        def is_anemia_mgmt_done(p):
+        def is_anemia_mgmt_done(p, condition='sa'):
             has_doses = isinstance(p.get('is_doses'), list) and len(p['is_doses']) >= 3
             has_fcm = p.get('fcm') == 'Yes'
+            if condition == 'ma':
+                return has_doses or has_fcm
             has_bt = bool(p.get('bt') and p['bt'] not in ('No', '-'))
             return has_doses or has_fcm or has_bt
 
-        self.assertFalse(is_anemia_mgmt_done({'is_doses': ['2026-05-01'], 'fcm': 'No', 'bt': 'No'}))
-        self.assertFalse(is_anemia_mgmt_done({'is_doses': ['2026-05-01', '2026-05-03'], 'fcm': 'No', 'bt': 'No'}))
-        self.assertTrue(is_anemia_mgmt_done({'is_doses': ['2026-05-01', '2026-05-03', '2026-05-05'], 'fcm': 'No', 'bt': 'No'}))
-        self.assertTrue(is_anemia_mgmt_done({'is_doses': [], 'fcm': 'Yes', 'bt': 'No'}))
-        self.assertTrue(is_anemia_mgmt_done({'is_doses': [], 'fcm': 'No', 'bt': '1 Unit'}))
+        # Severe Anemia: >=3 IS doses OR FCM OR BT
+        self.assertFalse(is_anemia_mgmt_done({'is_doses': ['2026-05-01'], 'fcm': 'No', 'bt': 'No'}, 'sa'))
+        self.assertFalse(is_anemia_mgmt_done({'is_doses': ['2026-05-01', '2026-05-03'], 'fcm': 'No', 'bt': 'No'}, 'sa'))
+        self.assertTrue(is_anemia_mgmt_done({'is_doses': ['2026-05-01', '2026-05-03', '2026-05-05'], 'fcm': 'No', 'bt': 'No'}, 'sa'))
+        self.assertTrue(is_anemia_mgmt_done({'is_doses': [], 'fcm': 'Yes', 'bt': 'No'}, 'sa'))
+        self.assertTrue(is_anemia_mgmt_done({'is_doses': [], 'fcm': 'No', 'bt': '1 Unit'}, 'sa'))
+
+        # Moderate Anemia: >=3 IS doses OR FCM only (BT does NOT count)
+        self.assertFalse(is_anemia_mgmt_done({'is_doses': ['2026-05-01', '2026-05-03'], 'fcm': 'No', 'bt': 'No'}, 'ma'))
+        self.assertFalse(is_anemia_mgmt_done({'is_doses': [], 'fcm': 'No', 'bt': '1 Unit'}, 'ma'))
+        self.assertTrue(is_anemia_mgmt_done({'is_doses': ['2026-05-01', '2026-05-03', '2026-05-05'], 'fcm': 'No', 'bt': 'No'}, 'ma'))
+        self.assertTrue(is_anemia_mgmt_done({'is_doses': [], 'fcm': 'Yes', 'bt': 'No'}, 'ma'))
 
     def test_gdm_ogtt_threshold_140_inclusive(self):
         def is_gdm_ogtt(val1, val2):
