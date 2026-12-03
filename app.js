@@ -555,6 +555,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 history.replaceState(null, '', window.location.pathname);
             }
         } catch (e) {}
+        sankalpSelectedYear = null;
         saveDashboardState();
         renderLineList();
         renderDpmuOfficialTables();
@@ -2596,14 +2597,23 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================================================
     let sankalpSortCol = 'totalReg';
     let sankalpSortAsc = false;
+    let sankalpSelectedYear = null; // null = follow top Year filter; 'All' | '2025-26' | '2026-27' when toggled
     let sankalpEventsBound = false;
+
+    function syncSankalpFyButtons(activeYear) {
+        document.querySelectorAll('.sankalp-fy-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-fy') === activeYear);
+        });
+    }
 
     function renderSankalpTable() {
         const tbody = document.getElementById('tbody-sankalp-shc');
         const tfoot = document.getElementById('tfoot-sankalp-shc');
         if (!tbody || !tfoot) return;
 
-        const yearVal = document.getElementById(elementIds.year)?.value || 'All';
+        const topYearVal = document.getElementById(elementIds.year)?.value || 'All';
+        const yearVal = sankalpSelectedYear !== null ? sankalpSelectedYear : topYearVal;
+        syncSankalpFyButtons(yearVal);
         const blockVal = document.getElementById(elementIds.block)?.value || 'All';
         const phcVal = document.getElementById(elementIds.phc)?.value || 'All';
         const subVal = document.getElementById(elementIds.subcenter)?.value || 'All';
@@ -2902,10 +2912,20 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
 
+        // Financial Year Toggle Buttons (All / 2025-26 / 2026-27)
+        document.querySelectorAll('.sankalp-fy-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                sankalpSelectedYear = btn.getAttribute('data-fy') || 'All';
+                syncSankalpFyButtons(sankalpSelectedYear);
+                renderSankalpTable();
+            });
+        });
+
         const btnExp = document.getElementById('btn-export-sankalp-csv');
         if (btnExp) {
             btnExp.addEventListener('click', () => {
-                const yearVal = document.getElementById(elementIds.year)?.value || 'All';
+                const topYearVal = document.getElementById(elementIds.year)?.value || 'All';
+                const yearVal = sankalpSelectedYear !== null ? sankalpSelectedYear : topYearVal;
                 exportTableToCsv('table-sankalp-shc', `Sankalp_SHC_Tracker_${yearVal}.csv`);
             });
         }
@@ -5269,6 +5289,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ['year', 'subcenter', 'delivery', 'mgmtStatus'].forEach(id => {
             const el = document.getElementById(elementIds[id]);
             if (el) el.addEventListener('change', () => {
+                if (id === 'year') sankalpSelectedYear = null;
                 initializedCharts = {};
                 currentPage = 1;
                 renderLineList();

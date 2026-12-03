@@ -5123,7 +5123,8 @@ tr.expandable-row.expanded-row-active {
     box-shadow: 0 2px 8px rgba(255, 42, 109, 0.4);
 }
 
-.anmol-yoy-btn {
+.anmol-yoy-btn,
+.sankalp-fy-btn {
     border: none;
     background: transparent;
     padding: 0.25rem 0.65rem;
@@ -5135,7 +5136,8 @@ tr.expandable-row.expanded-row-active {
     transition: all 0.2s var(--ios-spring);
 }
 
-.anmol-yoy-btn.active {
+.anmol-yoy-btn.active,
+.sankalp-fy-btn.active {
     background: var(--primary);
     color: #ffffff;
     box-shadow: 0 2px 8px rgba(255, 42, 109, 0.4);
