@@ -259,6 +259,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Main View Navigation Handler
     function switchMainView(viewName, skipSave) {
+        if (window.innerWidth <= 768 && viewName === 'sankalp') {
+            viewName = 'linelist';
+        }
         const btns = document.querySelectorAll('.main-view-btn');
         const viewLinelist = document.getElementById('view-linelist');
         const viewAnalytics = document.getElementById('view-analytics');
@@ -338,7 +341,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Build Hierarchy Mappings
+    // Helper: Normalize location string (collapse whitespace & trim) for consistent deduplication
+    function normalizeLocKey(s) {
+        return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    }
+
+    function cleanLocDisplay(s) {
+        return String(s || '').trim().replace(/\s+/g, ' ');
+    }
+
+    // Build Hierarchy Mappings (case- and whitespace-insensitive deduplication)
     function buildHierarchyMappings() {
         blockToPhcMap = {};
         phcToSubMap = {};
@@ -347,18 +359,26 @@ document.addEventListener('DOMContentLoaded', () => {
         const allRecords = [...(DASHBOARD_DATA.patients || []), ...(DASHBOARD_DATA.anc_patients || [])];
 
         allRecords.forEach(p => {
-            const b = p.b ? p.b.trim() : 'Unknown';
-            const phc = p.phc ? p.phc.trim() : 'Unknown';
-            const sub = p.sub ? p.sub.trim() : 'Unknown';
+            const b = cleanLocDisplay(p.b) || 'Unknown';
+            const phc = cleanLocDisplay(p.phc) || 'Unknown';
+            const sub = cleanLocDisplay(p.sub) || 'Unknown';
+            const phcKey = normalizeLocKey(phc);
+            const subKey = normalizeLocKey(sub);
 
-            if (!blockToPhcMap[b]) blockToPhcMap[b] = new Set();
-            if (phc !== 'Unknown' && phc !== 'N/A') blockToPhcMap[b].add(phc);
+            if (!blockToPhcMap[b]) blockToPhcMap[b] = new Map();
+            if (phc !== 'Unknown' && phc !== 'N/A' && !blockToPhcMap[b].has(phcKey)) {
+                blockToPhcMap[b].set(phcKey, phc);
+            }
 
-            if (!phcToSubMap[phc]) phcToSubMap[phc] = new Set();
-            if (sub !== 'Unknown' && sub !== 'N/A') phcToSubMap[phc].add(sub);
+            if (!phcToSubMap[phcKey]) phcToSubMap[phcKey] = new Map();
+            if (sub !== 'Unknown' && sub !== 'N/A' && !phcToSubMap[phcKey].has(subKey)) {
+                phcToSubMap[phcKey].set(subKey, sub);
+            }
 
-            if (!blockToSubMap[b]) blockToSubMap[b] = new Set();
-            if (sub !== 'Unknown' && sub !== 'N/A') blockToSubMap[b].add(sub);
+            if (!blockToSubMap[b]) blockToSubMap[b] = new Map();
+            if (sub !== 'Unknown' && sub !== 'N/A' && !blockToSubMap[b].has(subKey)) {
+                blockToSubMap[b].set(subKey, sub);
+            }
         });
     }
 
@@ -368,49 +388,48 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!phcSelect) return;
         const currentPhcVal = targetPhc !== undefined ? targetPhc : phcSelect.value;
 
-        let phcs = new Set();
+        const phcMap = new Map();
         if (selectedBlock === 'All') {
-            Object.values(blockToPhcMap).forEach(set => set.forEach(p => phcs.add(p)));
+            Object.values(blockToPhcMap).forEach(m => m.forEach((v, k) => { if (!phcMap.has(k)) phcMap.set(k, v); }));
         } else {
-            phcs = blockToPhcMap[selectedBlock] || new Set();
+            const bKey = Object.keys(blockToPhcMap).find(k => normalizeLocKey(k) === normalizeLocKey(selectedBlock));
+            const m = bKey ? blockToPhcMap[bKey] : null;
+            if (m) m.forEach((v, k) => { if (!phcMap.has(k)) phcMap.set(k, v); });
         }
 
-        const sortedPhcs = Array.from(phcs).sort();
+        const sortedPhcs = Array.from(phcMap.values()).sort((a, b) => a.localeCompare(b));
         phcSelect.innerHTML = '<option value="All">All PHCs</option>' + 
             sortedPhcs.map(p => `<option value="${p}">${cleanPhcName(p)}</option>`).join('');
 
-        if (sortedPhcs.includes(currentPhcVal)) {
-            phcSelect.value = currentPhcVal;
-        } else {
-            phcSelect.value = 'All';
-        }
+        const matchedCurrent = sortedPhcs.find(p => normalizeLocKey(p) === normalizeLocKey(currentPhcVal));
+        phcSelect.value = matchedCurrent || 'All';
     }
 
-    // Populate Subcenter Filter
+    // Populate Subcenter Filter (Deduplicated by normalized name so casing/spacing variants never repeat)
     function updateSubcenterDropdown(selectedBlock, selectedPhc, targetSub) {
         const subSelect = document.getElementById(elementIds.subcenter);
         if (!subSelect) return;
         const currentSubVal = targetSub !== undefined ? targetSub : subSelect.value;
 
-        let subcenters = new Set();
+        const subMap = new Map();
 
         if (selectedPhc !== 'All') {
-            subcenters = phcToSubMap[selectedPhc] || new Set();
+            const m = phcToSubMap[normalizeLocKey(selectedPhc)];
+            if (m) m.forEach((v, k) => { if (!subMap.has(k)) subMap.set(k, v); });
         } else if (selectedBlock !== 'All') {
-            subcenters = blockToSubMap[selectedBlock] || new Set();
+            const bKey = Object.keys(blockToSubMap).find(k => normalizeLocKey(k) === normalizeLocKey(selectedBlock));
+            const m = bKey ? blockToSubMap[bKey] : null;
+            if (m) m.forEach((v, k) => { if (!subMap.has(k)) subMap.set(k, v); });
         } else {
-            Object.values(phcToSubMap).forEach(set => set.forEach(s => subcenters.add(s)));
+            Object.values(phcToSubMap).forEach(m => m.forEach((v, k) => { if (!subMap.has(k)) subMap.set(k, v); }));
         }
 
-        const sortedSubs = Array.from(subcenters).sort();
+        const sortedSubs = Array.from(subMap.values()).sort((a, b) => a.localeCompare(b));
         subSelect.innerHTML = '<option value="All">All Subcenters</option>' + 
             sortedSubs.map(s => `<option value="${s}">${s}</option>`).join('');
 
-        if (sortedSubs.includes(currentSubVal)) {
-            subSelect.value = currentSubVal;
-        } else {
-            subSelect.value = 'All';
-        }
+        const matchedCurrent = sortedSubs.find(s => normalizeLocKey(s) === normalizeLocKey(currentSubVal));
+        subSelect.value = matchedCurrent || 'All';
     }
 
     // Dynamically Populate Year Dropdown based on Available Data
@@ -580,9 +599,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         return DASHBOARD_DATA.patients.filter(p => {
             if (yearVal !== 'All' && p.y !== yearVal) return false;
-            if (blockVal !== 'All' && (p.b || '').toLowerCase() !== blockVal.toLowerCase()) return false;
-            if (phcVal !== 'All' && (p.phc || '').toLowerCase() !== phcVal.toLowerCase()) return false;
-            if (subVal !== 'All' && (p.sub || '').toLowerCase() !== subVal.toLowerCase()) return false;
+            if (blockVal !== 'All' && normalizeLocKey(p.b) !== normalizeLocKey(blockVal)) return false;
+            if (phcVal !== 'All' && normalizeLocKey(p.phc) !== normalizeLocKey(phcVal)) return false;
+            if (subVal !== 'All' && normalizeLocKey(p.sub) !== normalizeLocKey(subVal)) return false;
             if (delVal !== 'All') {
                 const isDead = isMaternalDeath(p);
                 if (delVal === 'death') {
@@ -625,9 +644,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         return ancList.filter(p => {
             if (yearVal !== 'All' && p.y !== yearVal) return false;
-            if (blockVal !== 'All' && (p.b || '').toLowerCase() !== blockVal.toLowerCase()) return false;
-            if (phcVal !== 'All' && (p.phc || '').toLowerCase() !== phcVal.toLowerCase()) return false;
-            if (subVal !== 'All' && (p.sub || '').toLowerCase() !== subVal.toLowerCase()) return false;
+            if (blockVal !== 'All' && normalizeLocKey(p.b) !== normalizeLocKey(blockVal)) return false;
+            if (phcVal !== 'All' && normalizeLocKey(p.phc) !== normalizeLocKey(phcVal)) return false;
+            if (subVal !== 'All' && normalizeLocKey(p.sub) !== normalizeLocKey(subVal)) return false;
             if (delVal !== 'All') {
                 const isDead = isMaternalDeath(p);
                 if (delVal === 'death') {
@@ -1605,6 +1624,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Client-side Column Sorting Function
     function sortPatients(patients) {
+        // Mobile view: always show line list in descending order of Gestational Age (higher GA first)
+        if (window.innerWidth <= 768) {
+            return [...patients].sort((a, b) => {
+                const gaA = getPatientCurrentGaDays(a) ?? -1;
+                const gaB = getPatientCurrentGaDays(b) ?? -1;
+                return gaB - gaA;
+            });
+        }
         if (!sortState.col) return patients;
         const col = sortState.col;
         const dir = sortState.dir === 'asc' ? 1 : -1;
@@ -4657,7 +4684,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span>🗓️ 4 ANC Due Status (Crossed Gestation Window Without ANC Visit)${activeAncLabel}</span>
                     ${trimesterFilter !== null ? `<span style="color:#0284c7; font-weight:800; cursor:pointer;" id="clear-trimester-filter-btn">Clear ANC Due Filter ✖</span>` : ''}
                 </div>
-                <div class="trimester-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));">
+                <div class="trimester-kpi-grid anc-due-kpi-grid">
                     <div class="trimester-kpi-card card-t1 ${trimesterFilter === 'anc1_due' ? 'active-trimester-filter' : ''}" data-trimester="anc1_due" title="Active pregnancies > 12 weeks GA with no 1st ANC visit (0–12 Wks)">
                         <div class="trimester-title-row">
                             <span class="trimester-title">1️⃣ 1st ANC due</span>

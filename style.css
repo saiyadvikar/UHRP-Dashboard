@@ -6081,3 +6081,55 @@ th.col-spotlight {
     color: #fde047;
 }
 
+/* Desktop: Rearrange Charts after Protocols & Counselling */
+@media (min-width: 769px) {
+    .main-view-nav .main-view-btn[data-view="linelist"] { order: 1; }
+    .main-view-nav .main-view-btn[data-view="protocols"] { order: 2; }
+    .main-view-nav .main-view-btn[data-view="analytics"] { order: 3; }
+    .main-view-nav .main-view-btn[data-view="dpmu"] { order: 4; }
+    .main-view-nav .main-view-btn[data-view="sankalp"] { order: 5; }
+}
+
+/* 4 ANC Due Grid */
+.anc-due-kpi-grid {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+/* Mobile View Customizations (<= 768px) */
+@media (max-width: 768px) {
+    /* Hide Sankalp section on mobile */
+    .main-view-btn[data-view="sankalp"],
+    #view-sankalp {
+        display: none !important;
+    }
+
+    /* Arrange all 4 ANC Due Status cards side by side in a single row */
+    .anc-due-kpi-grid {
+        grid-template-columns: repeat(4, 1fr) !important;
+        gap: 0.3rem !important;
+    }
+    .anc-due-kpi-grid .trimester-kpi-card {
+        padding: 0.4rem 0.28rem !important;
+        min-width: 0 !important;
+    }
+    .anc-due-kpi-grid .trimester-title-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.15rem;
+    }
+    .anc-due-kpi-grid .trimester-title {
+        font-size: 0.62rem !important;
+        line-height: 1.15;
+    }
+    .anc-due-kpi-grid .trimester-weeks-badge {
+        font-size: 0.52rem !important;
+        padding: 0.08rem 0.25rem !important;
+    }
+    .anc-due-kpi-grid .trimester-stat-label {
+        font-size: 0.54rem !important;
+    }
+    .anc-due-kpi-grid .trimester-value {
+        font-size: 0.92rem !important;
+    }
+}
+
