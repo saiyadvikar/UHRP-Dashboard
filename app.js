@@ -1992,42 +1992,45 @@ document.addEventListener('DOMContentLoaded', () => {
                 filterFn: (p, unit) => (p.b || '').toLowerCase() === unit.toLowerCase()
             };
         } else if (phcVal === 'All') {
-            const phcSet = blockToPhcMap[blockVal] || new Set();
-            let units = Array.from(phcSet).filter(p => p && p !== 'Unknown' && p !== 'N/A').sort();
+            const bKey = Object.keys(blockToPhcMap).find(k => normalizeLocKey(k) === normalizeLocKey(blockVal));
+            const phcMapOrSet = bKey ? blockToPhcMap[bKey] : null;
+            let units = phcMapOrSet ? Array.from(phcMapOrSet instanceof Map ? phcMapOrSet.values() : phcMapOrSet) : [];
+            units = units.filter(p => p && p !== 'Unknown' && p !== 'N/A').sort((a, b) => a.localeCompare(b));
             if (units.length === 0) {
                 const found = new Set();
                 [...allPatients, ...allAncPatients].forEach(p => {
-                    if ((p.b || '').toLowerCase() === blockVal.toLowerCase() && p.phc && p.phc !== 'Unknown' && p.phc !== 'N/A') {
-                        found.add(p.phc);
+                    if (normalizeLocKey(p.b) === normalizeLocKey(blockVal) && p.phc && p.phc !== 'Unknown' && p.phc !== 'N/A') {
+                        found.add(cleanLocDisplay(p.phc));
                     }
                 });
-                units = Array.from(found).sort();
+                units = Array.from(found).sort((a, b) => a.localeCompare(b));
             }
             return {
                 level: 'phc',
                 headerLabel: 'PHC FACILITY',
                 scopeLabel: `Block Scope: ${blockVal} (${units.length} PHCs)`,
                 units: units.length > 0 ? units : ['General Block Facility'],
-                filterFn: (p, unit) => (p.b || '').toLowerCase() === blockVal.toLowerCase() && (p.phc || '').toLowerCase() === unit.toLowerCase()
+                filterFn: (p, unit) => normalizeLocKey(p.b) === normalizeLocKey(blockVal) && normalizeLocKey(p.phc) === normalizeLocKey(unit)
             };
         } else {
-            const subSet = phcToSubMap[phcVal] || new Set();
-            let units = Array.from(subSet).filter(s => s && s !== 'Unknown' && s !== 'N/A').sort();
+            const subMapOrSet = phcToSubMap[normalizeLocKey(phcVal)];
+            let units = subMapOrSet ? Array.from(subMapOrSet instanceof Map ? subMapOrSet.values() : subMapOrSet) : [];
+            units = units.filter(s => s && s !== 'Unknown' && s !== 'N/A').sort((a, b) => a.localeCompare(b));
             if (units.length === 0) {
                 const found = new Set();
                 [...allPatients, ...allAncPatients].forEach(p => {
-                    if ((p.phc || '').toLowerCase() === phcVal.toLowerCase() && p.sub && p.sub !== 'Unknown' && p.sub !== 'N/A') {
-                        found.add(p.sub);
+                    if (normalizeLocKey(p.phc) === normalizeLocKey(phcVal) && p.sub && p.sub !== 'Unknown' && p.sub !== 'N/A') {
+                        found.add(cleanLocDisplay(p.sub));
                     }
                 });
-                units = Array.from(found).sort();
+                units = Array.from(found).sort((a, b) => a.localeCompare(b));
             }
             return {
                 level: 'subcenter',
                 headerLabel: 'SUBCENTER / HWC',
                 scopeLabel: `Block: ${blockVal} ➔ PHC: ${phcVal} (${units.length} Subcenters)`,
                 units: units.length > 0 ? units : ['General Subcenter'],
-                filterFn: (p, unit) => (p.phc || '').toLowerCase() === phcVal.toLowerCase() && (p.sub || '').toLowerCase() === unit.toLowerCase()
+                filterFn: (p, unit) => normalizeLocKey(p.phc) === normalizeLocKey(phcVal) && normalizeLocKey(p.sub) === normalizeLocKey(unit)
             };
         }
     }
@@ -2672,9 +2675,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const pool = ancPatients.filter(p => {
             if (yearVal !== 'All' && p.y !== yearVal) return false;
-            if (blockVal !== 'All' && (p.b || '').toLowerCase() !== blockVal.toLowerCase()) return false;
-            if (phcVal !== 'All' && (p.phc || '').toLowerCase() !== phcVal.toLowerCase()) return false;
-            if (subVal !== 'All' && (p.sub || '').toLowerCase() !== subVal.toLowerCase()) return false;
+            if (blockVal !== 'All' && normalizeLocKey(p.b) !== normalizeLocKey(blockVal)) return false;
+            if (phcVal !== 'All' && normalizeLocKey(p.phc) !== normalizeLocKey(phcVal)) return false;
+            if (subVal !== 'All' && normalizeLocKey(p.sub) !== normalizeLocKey(subVal)) return false;
             return true;
         });
 
@@ -2709,25 +2712,25 @@ document.addEventListener('DOMContentLoaded', () => {
         // Seed shcMap with all Location Hierarchy SHCs passing active top filters
         const shcMaster = (typeof DASHBOARD_DATA !== 'undefined' && Array.isArray(DASHBOARD_DATA.shc_master)) ? DASHBOARD_DATA.shc_master : [];
         shcMaster.forEach(m => {
-            const bName = (m.b || 'Unknown').trim();
-            const sectorRaw = (m.phc || 'Unknown').trim();
+            const bName = cleanLocDisplay(m.b) || 'Unknown';
+            const sectorRaw = cleanLocDisplay(m.phc) || 'Unknown';
             const sectorName = cleanPhcName(sectorRaw);
-            const shcName = (m.sub || 'Unknown').trim();
-            if (blockVal !== 'All' && bName.toLowerCase() !== blockVal.toLowerCase()) return;
-            if (phcVal !== 'All' && sectorRaw.toLowerCase() !== phcVal.toLowerCase() && sectorName.toLowerCase() !== cleanPhcName(phcVal).toLowerCase()) return;
-            if (subVal !== 'All' && shcName.toLowerCase() !== subVal.toLowerCase()) return;
-            const key = `${bName.toLowerCase()}||${sectorName.toLowerCase()}||${shcName.toLowerCase()}`;
+            const shcName = cleanLocDisplay(m.sub) || 'Unknown';
+            if (blockVal !== 'All' && normalizeLocKey(bName) !== normalizeLocKey(blockVal)) return;
+            if (phcVal !== 'All' && normalizeLocKey(sectorRaw) !== normalizeLocKey(phcVal) && normalizeLocKey(sectorName) !== normalizeLocKey(cleanPhcName(phcVal))) return;
+            if (subVal !== 'All' && normalizeLocKey(shcName) !== normalizeLocKey(subVal)) return;
+            const key = `${normalizeLocKey(bName)}||${normalizeLocKey(sectorName)}||${normalizeLocKey(shcName)}`;
             if (!shcMap.has(key)) {
                 shcMap.set(key, createEmptyShcRec(bName, sectorName, shcName));
             }
         });
 
         pool.forEach(p => {
-            const bName = (p.b || 'Unknown').trim();
-            const sectorRaw = (p.phc || 'Unknown').trim();
+            const bName = cleanLocDisplay(p.b) || 'Unknown';
+            const sectorRaw = cleanLocDisplay(p.phc) || 'Unknown';
             const sectorName = cleanPhcName(sectorRaw);
-            const shcName = (p.sub || 'Unknown').trim();
-            const key = `${bName.toLowerCase()}||${sectorName.toLowerCase()}||${shcName.toLowerCase()}`;
+            const shcName = cleanLocDisplay(p.sub) || 'Unknown';
+            const key = `${normalizeLocKey(bName)}||${normalizeLocKey(sectorName)}||${normalizeLocKey(shcName)}`;
 
             if (!shcMap.has(key)) {
                 shcMap.set(key, createEmptyShcRec(bName, sectorName, shcName));
