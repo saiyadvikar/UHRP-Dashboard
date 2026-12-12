@@ -865,6 +865,25 @@ def main():
     delivery_lookup, monthly_delivery_stats, delivery_type_stats = load_delivery_linelist(DELIVERY_DIR)
     sub_to_phc_map, village_to_loc_map, anm_map, cho_map, shc_master = load_location_hierarchy(LOCATION_DIR)
 
+    # Canonical block lookups from master SHC hierarchy (corrects block typos in raw exports, e.g. SHC Banswa/PHC Bangerda -> Barwaha)
+    from collections import defaultdict
+    _phc_blocks_map = defaultdict(set)
+    _sub_locs_map = defaultdict(set)
+    for m in shc_master:
+        _phc_blocks_map[m['phc'].lower()].add(m['b'])
+        _sub_locs_map[m['sub'].lower()].add((m['b'], m['phc'], m['sub']))
+    canonical_phc_to_block = {k: next(iter(v)) for k, v in _phc_blocks_map.items() if len(v) == 1}
+    canonical_sub_to_loc = {k: next(iter(v)) for k, v in _sub_locs_map.items() if len(v) == 1}
+
+    def resolve_canonical_block(b_val, phc_val, sub_val):
+        p_low = str(phc_val or '').strip().lower()
+        if p_low in canonical_phc_to_block:
+            return canonical_phc_to_block[p_low]
+        s_low = str(sub_val or '').strip().lower()
+        if s_low in canonical_sub_to_loc:
+            return canonical_sub_to_loc[s_low][0]
+        return b_val
+
     anc_files = discover_excel_files(["ANC_Line_list_Report*.xlsx", "ANC_Line_List*.xlsx", "*ANC_Line_list*"], fallback_dirs=[ANC_DIR])
     print(f"  Found {len(anc_files)} ANC file(s)")
     if not anc_files:
@@ -1003,6 +1022,7 @@ def main():
                             if sub_str in ('Unknown', 'N/A', '') and v_res[1]:
                                 sub_str = v_res[1]
                     phc_str = mapped_phc if mapped_phc else 'Unknown'
+                    b_str = resolve_canonical_block(b_str, phc_str, sub_str)
 
                     date_list = []
                     for idx in date_indices:
@@ -1280,6 +1300,8 @@ def main():
                     mapped_phc = v_res[0]
             if mapped_phc:
                 phc_name = mapped_phc
+
+        resolved_block = resolve_canonical_block(row.get('block', ''), phc_name, subcenter_name)
         
         lmp_date = format_to_dd_mmyyyy(row.get('LMP Date'))
         edd_date = format_to_dd_mmyyyy(row.get('EDD Date'))
@@ -1458,11 +1480,11 @@ def main():
                 deliv_place_display = 'Pregnant'
                 del_cat = 'Not Delivered'
 
-        anm_n_pt, anm_p_pt, cho_n_pt, cho_p_pt = get_hr_contacts(row.get('block', ''), subcenter_name, village_name, anm_map, cho_map, village_to_loc_map)
+        anm_n_pt, anm_p_pt, cho_n_pt, cho_p_pt = get_hr_contacts(resolved_block, subcenter_name, village_name, anm_map, cho_map, village_to_loc_map)
 
         p_dict = {
             'y': row['Year'],
-            'b': row['block'],
+            'b': resolved_block,
             'phc': phc_name if phc_name not in ('Nan', 'None', '') else 'Unknown',
             'sub': subcenter_name if subcenter_name not in ('Nan', 'None', '') else 'Unknown',
             'v': village_name if village_name not in ('Nan', 'None', '') else 'Unknown',

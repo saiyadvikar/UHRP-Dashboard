@@ -350,11 +350,45 @@ document.addEventListener('DOMContentLoaded', () => {
         return String(s || '').trim().replace(/\s+/g, ' ');
     }
 
-    // Build Hierarchy Mappings (case- and whitespace-insensitive deduplication)
+    // Build Hierarchy Mappings (seeded & validated against master SHC hierarchy)
     function buildHierarchyMappings() {
         blockToPhcMap = {};
         phcToSubMap = {};
         blockToSubMap = {};
+
+        const masterPhcBlocks = {}; // phcKey -> Set of allowed blockKeys
+        const masterSubBlocks = {}; // subKey -> Set of allowed blockKeys
+        const masterSubPhcs = {};   // `${blockKey}|${subKey}` -> Set of allowed phcKeys
+        const shcMaster = DASHBOARD_DATA.shc_master || [];
+
+        shcMaster.forEach(m => {
+            const b = cleanLocDisplay(m.b) || 'Unknown';
+            const phc = cleanLocDisplay(m.phc) || 'Unknown';
+            const sub = cleanLocDisplay(m.sub) || 'Unknown';
+            const bKey = normalizeLocKey(b);
+            const phcKey = normalizeLocKey(phc);
+            const subKey = normalizeLocKey(sub);
+
+            if (b !== 'Unknown' && phc !== 'Unknown') {
+                if (!masterPhcBlocks[phcKey]) masterPhcBlocks[phcKey] = new Set();
+                masterPhcBlocks[phcKey].add(bKey);
+                if (!blockToPhcMap[b]) blockToPhcMap[b] = new Map();
+                if (!blockToPhcMap[b].has(phcKey)) blockToPhcMap[b].set(phcKey, phc);
+            }
+            if (b !== 'Unknown' && sub !== 'Unknown') {
+                if (!masterSubBlocks[subKey]) masterSubBlocks[subKey] = new Set();
+                masterSubBlocks[subKey].add(bKey);
+                if (!blockToSubMap[b]) blockToSubMap[b] = new Map();
+                if (!blockToSubMap[b].has(subKey)) blockToSubMap[b].set(subKey, sub);
+            }
+            if (phc !== 'Unknown' && sub !== 'Unknown') {
+                const bsKey = `${bKey}|${subKey}`;
+                if (!masterSubPhcs[bsKey]) masterSubPhcs[bsKey] = new Set();
+                masterSubPhcs[bsKey].add(phcKey);
+                if (!phcToSubMap[phcKey]) phcToSubMap[phcKey] = new Map();
+                if (!phcToSubMap[phcKey].has(subKey)) phcToSubMap[phcKey].set(subKey, sub);
+            }
+        });
 
         const allRecords = [...(DASHBOARD_DATA.patients || []), ...(DASHBOARD_DATA.anc_patients || [])];
 
@@ -362,21 +396,27 @@ document.addEventListener('DOMContentLoaded', () => {
             const b = cleanLocDisplay(p.b) || 'Unknown';
             const phc = cleanLocDisplay(p.phc) || 'Unknown';
             const sub = cleanLocDisplay(p.sub) || 'Unknown';
+            const bKey = normalizeLocKey(b);
             const phcKey = normalizeLocKey(phc);
             const subKey = normalizeLocKey(sub);
 
+            const phcAllowedInBlock = !masterPhcBlocks[phcKey] || masterPhcBlocks[phcKey].has(bKey);
+            const subAllowedInBlock = !masterSubBlocks[subKey] || masterSubBlocks[subKey].has(bKey);
+            const bsKey = `${bKey}|${subKey}`;
+            const subAllowedInPhc = !masterSubPhcs[bsKey] || masterSubPhcs[bsKey].has(phcKey);
+
             if (!blockToPhcMap[b]) blockToPhcMap[b] = new Map();
-            if (phc !== 'Unknown' && phc !== 'N/A' && !blockToPhcMap[b].has(phcKey)) {
+            if (phc !== 'Unknown' && phc !== 'N/A' && phcAllowedInBlock && !blockToPhcMap[b].has(phcKey)) {
                 blockToPhcMap[b].set(phcKey, phc);
             }
 
             if (!phcToSubMap[phcKey]) phcToSubMap[phcKey] = new Map();
-            if (sub !== 'Unknown' && sub !== 'N/A' && !phcToSubMap[phcKey].has(subKey)) {
+            if (sub !== 'Unknown' && sub !== 'N/A' && phcAllowedInBlock && subAllowedInBlock && subAllowedInPhc && !phcToSubMap[phcKey].has(subKey)) {
                 phcToSubMap[phcKey].set(subKey, sub);
             }
 
             if (!blockToSubMap[b]) blockToSubMap[b] = new Map();
-            if (sub !== 'Unknown' && sub !== 'N/A' && !blockToSubMap[b].has(subKey)) {
+            if (sub !== 'Unknown' && sub !== 'N/A' && subAllowedInBlock && !blockToSubMap[b].has(subKey)) {
                 blockToSubMap[b].set(subKey, sub);
             }
         });
