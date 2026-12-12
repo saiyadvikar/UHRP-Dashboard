@@ -503,6 +503,7 @@ def load_delivery_linelist(del_dir=None):
             hb_adm_idx = headers.index('HB on LR admission') if 'HB on LR admission' in headers else 28
             del_type_idx = headers.index('Type of Delivery') if 'Type of Delivery' in headers else 27
             del_date_idx = headers.index('Date of Delivery') if 'Date of Delivery' in headers else 35
+            reg_date_idx = headers.index('Registration Date') if 'Registration Date' in headers else 13
             lmp_indices = [i for i, h in enumerate(headers) if 'lmp' in str(h).lower()]
             lmp_idx = lmp_indices[0] if lmp_indices else 12
             mat_death_indices = [i for i, h in enumerate(headers) if 'maternal death' in h.lower()]
@@ -512,26 +513,32 @@ def load_delivery_linelist(del_dir=None):
             sub_idx = headers.index('Health Sub Centre Name') if 'Health Sub Centre Name' in headers else 4
             vil_idx = headers.index('Village') if 'Village' in headers else 5
 
+            reg_cutoff = datetime.datetime(2025, 4, 1)
+
             for r in rows_iter:
                 # 1. Monthly delivery & post term (>42 weeks) statistics directly from delivery line list
                 raw_d = r[del_date_idx] if del_date_idx < len(r) else None
                 raw_lmp = r[lmp_idx] if lmp_idx < len(r) else None
+                raw_reg = r[reg_date_idx] if reg_date_idx < len(r) else None
                 b_str = str(r[b_idx] or '').strip().title() if b_idx < len(r) else 'Unknown'
 
                 dt_del = parse_date_to_datetime(raw_d)
                 dt_lmp = parse_date_to_datetime(raw_lmp)
+                dt_reg = parse_date_to_datetime(raw_reg)
                 if dt_del:
                     del_fy = f"{dt_del.year}-{str(dt_del.year+1)[-2:]}" if dt_del.month >= 4 else f"{dt_del.year-1}-{str(dt_del.year)[-2:]}"
                     if del_fy in monthly_stats and dt_lmp:
                         ga_days = (dt_del - dt_lmp).days
                         if 140 <= ga_days <= 330:
-                            m_str = f"{dt_del.month:02d}"
-                            for scope in ['All', b_str]:
-                                monthly_stats[del_fy].setdefault(scope, {})
-                                monthly_stats[del_fy][scope].setdefault(m_str, {'tot': 0, 'late': 0})
-                                monthly_stats[del_fy][scope][m_str]['tot'] += 1
-                                if ga_days > 294: # >42 weeks (Post Term)
-                                    monthly_stats[del_fy][scope][m_str]['late'] += 1
+                            # Monthly Post Term Deliveries chart only includes registrations on/after 1 April 2025
+                            if dt_reg and dt_reg >= reg_cutoff:
+                                m_str = f"{dt_del.month:02d}"
+                                for scope in ['All', b_str]:
+                                    monthly_stats[del_fy].setdefault(scope, {})
+                                    monthly_stats[del_fy][scope].setdefault(m_str, {'tot': 0, 'late': 0})
+                                    monthly_stats[del_fy][scope][m_str]['tot'] += 1
+                                    if ga_days > 294: # >42 weeks (Post Term)
+                                        monthly_stats[del_fy][scope][m_str]['late'] += 1
 
                         # Track Type of Delivery (Column AB)
                         raw_dtype = str(r[del_type_idx] or '').strip() if del_type_idx < len(r) else ''

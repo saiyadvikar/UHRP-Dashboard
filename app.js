@@ -579,6 +579,9 @@ document.addEventListener('DOMContentLoaded', () => {
         renderLineList();
         renderDpmuOfficialTables();
         if (typeof renderSankalpTable === 'function') renderSankalpTable();
+        if (currentMainView === 'analytics') {
+            renderAnalyticsCharts(getTabPatients(currentTab));
+        }
         scrollToLinelistOnMobile();
     }
 
@@ -3474,7 +3477,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let lateDeliveryChartInstance = null;
 
-    function renderLateDeliveryTrendChart(toolbarConfig) {
+    function renderLateDeliveryTrendChart(tabKey, toolbarConfig) {
+        if (typeof tabKey === 'object' && tabKey !== null) {
+            toolbarConfig = tabKey;
+            tabKey = null;
+        }
         if (lateDeliveryChartInstance) {
             lateDeliveryChartInstance.destroy();
             lateDeliveryChartInstance = null;
@@ -3490,24 +3497,97 @@ document.addEventListener('DOMContentLoaded', () => {
         const monthsOrder = ['04', '05', '06', '07', '08', '09', '10', '11', '12', '01', '02', '03'];
         const monthsLabels = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 
+        const activeKey = (typeof tabKey === 'string' && tabKey) ? tabKey : (currentTab || 'anc');
+        const isAncTab = (activeKey === 'anc');
+        const tabName = TAB_NAMES[activeKey] || activeKey.toUpperCase();
+        const tabPrefix = isAncTab ? '' : `${tabName} — `;
+
         const blockVal = document.getElementById(elementIds.block)?.value || 'All';
-        const blockFilter = blockVal === 'All' ? null : blockVal.toLowerCase();
-        const blockSuffix = blockVal === 'All' ? '' : ` (${blockVal} Block)`;
+        const phcVal = document.getElementById(elementIds.phc)?.value || 'All';
+        const subVal = document.getElementById(elementIds.subcenter)?.value || 'All';
+
+        const locParts = [];
+        if (blockVal !== 'All') locParts.push(`${blockVal} Block`);
+        if (phcVal !== 'All') locParts.push(cleanPhcName(phcVal));
+        if (subVal !== 'All') locParts.push(subVal);
+        const locSuffix = locParts.length > 0 ? ` (${locParts.join(' › ')})` : '';
 
         if (titleEl) {
-            titleEl.textContent = `📅 Monthly Post Term Deliveries (>42 Weeks) Rate${blockSuffix}`;
+            titleEl.textContent = `📅 ${tabPrefix}Monthly Post Term Deliveries (>42 Weeks) Rate${locSuffix}`;
         }
         if (badgeEl) {
-            badgeEl.textContent = `% of Monthly Deliveries with Gestational Age > 42 Weeks (2026-27 vs 2025-26)`;
+            const cohortDesc = isAncTab ? 'Monthly Deliveries' : `${tabName} Deliveries`;
+            badgeEl.textContent = `% of ${cohortDesc} (Reg. ≥ 01 Apr 2025) with Gestational Age > 42 Weeks (2026-27 vs 2025-26)`;
         }
 
         const dData = (typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {})) || {};
-        const deliveryStats = dData.monthly_delivery_stats;
+        const useGlobalDeliveryStats = isAncTab && phcVal === 'All' && subVal === 'All' && dData.monthly_delivery_stats;
+
+        let statsSource = null;
         let statsBlockKey = 'All';
-        if (deliveryStats && blockFilter) {
-            const availBlocks = Object.keys(deliveryStats['2025-26'] || deliveryStats['2026-27'] || {});
-            const matched = availBlocks.find(b => b.toLowerCase() === blockFilter);
-            if (matched) statsBlockKey = matched;
+
+        if (useGlobalDeliveryStats) {
+            statsSource = dData.monthly_delivery_stats;
+            if (blockVal !== 'All') {
+                const availBlocks = Object.keys(statsSource['2025-26'] || statsSource['2026-27'] || {});
+                const matched = availBlocks.find(b => normalizeLocKey(b) === normalizeLocKey(blockVal));
+                if (matched) statsBlockKey = matched;
+            }
+        } else {
+            // Compute monthly delivery & post-term (>42w) stats dynamically for the selected Risk Factor / PHC / Subcenter
+            const pool = isAncTab ? (dData.anc_patients || []) : (dData.patients || []);
+            const regCutoff = new Date(Date.UTC(2025, 3, 1)); // 1 April 2025
+            const computedStats = {
+                '2025-26': { 'All': {} },
+                '2026-27': { 'All': {} }
+            };
+
+            pool.forEach(p => {
+                if (p.del !== 1) return;
+                const dReg = parseDate(p.reg);
+                if (!dReg || dReg < regCutoff) return;
+                if (blockVal !== 'All' && normalizeLocKey(p.b) !== normalizeLocKey(blockVal)) return;
+                if (phcVal !== 'All' && normalizeLocKey(p.phc) !== normalizeLocKey(phcVal)) return;
+                if (subVal !== 'All' && normalizeLocKey(p.sub) !== normalizeLocKey(subVal)) return;
+
+                if (!isAncTab) {
+                    if (activeKey === 'all') {
+                        const isUhrp = (p.uhrp === 1 || p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.bh === 1);
+                        if (!isUhrp) return;
+                    } else if (activeKey === 'ma') {
+                        if (p.ma !== 1) return;
+                    } else {
+                        if (p[activeKey] !== 1) return;
+                    }
+                }
+
+                const dDel = parseDate(p.del_date);
+                const dLmp = parseDate(p.lmp);
+                if (!dDel || !dLmp) return;
+
+                const gaDays = diffCalendarDays(dDel, dLmp);
+                if (gaDays === null || gaDays < 140 || gaDays > 330) return;
+
+                const delYear = dDel.getUTCFullYear();
+                const delMonth = dDel.getUTCMonth() + 1;
+                const delFy = delMonth >= 4
+                    ? `${delYear}-${String(delYear + 1).slice(-2)}`
+                    : `${delYear - 1}-${String(delYear).slice(-2)}`;
+
+                if (!computedStats[delFy]) return;
+
+                const mStr = String(delMonth).padStart(2, '0');
+                if (!computedStats[delFy]['All'][mStr]) {
+                    computedStats[delFy]['All'][mStr] = { tot: 0, late: 0 };
+                }
+                computedStats[delFy]['All'][mStr].tot += 1;
+                if (gaDays > 294) { // >42 weeks (Post Term)
+                    computedStats[delFy]['All'][mStr].late += 1;
+                }
+            });
+
+            statsSource = computedStats;
+            statsBlockKey = 'All';
         }
 
         const seriesCurr = [];
@@ -3518,11 +3598,11 @@ document.addEventListener('DOMContentLoaded', () => {
         let totLate26 = 0, totDeliv26 = 0;
         let totLate25 = 0, totDeliv25 = 0;
 
-        monthsOrder.forEach((m, idx) => {
-            // 2025-26 (Previous FY from complete Delivery Report)
+        monthsOrder.forEach((m) => {
+            // 2025-26 (Previous FY)
             let pct25 = null;
-            if (deliveryStats && deliveryStats['2025-26'] && deliveryStats['2025-26'][statsBlockKey] && deliveryStats['2025-26'][statsBlockKey][m]) {
-                const item25 = deliveryStats['2025-26'][statsBlockKey][m];
+            if (statsSource && statsSource['2025-26'] && statsSource['2025-26'][statsBlockKey] && statsSource['2025-26'][statsBlockKey][m]) {
+                const item25 = statsSource['2025-26'][statsBlockKey][m];
                 const tot = item25.tot || 0;
                 const late = item25.late || 0;
                 monthlyTot['2025-26'][m] = tot;
@@ -3537,8 +3617,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // 2026-27 (Current FY up to current report month)
             let pct26 = null;
-            if (deliveryStats && deliveryStats['2026-27'] && deliveryStats['2026-27'][statsBlockKey] && deliveryStats['2026-27'][statsBlockKey][m]) {
-                const item26 = deliveryStats['2026-27'][statsBlockKey][m];
+            if (statsSource && statsSource['2026-27'] && statsSource['2026-27'][statsBlockKey] && statsSource['2026-27'][statsBlockKey][m]) {
+                const item26 = statsSource['2026-27'][statsBlockKey][m];
                 const tot = item26.tot || 0;
                 const late = item26.late || 0;
                 monthlyTot['2026-27'][m] = tot;
@@ -3552,6 +3632,15 @@ document.addEventListener('DOMContentLoaded', () => {
             seriesCurr.push(pct26);
         });
 
+        if (totDeliv25 === 0 && totDeliv26 === 0) {
+            chartEl.innerHTML = `<div style="display:flex; height:280px; align-items:center; justify-content:center; color:#94a3b8; font-size:12.5px; font-weight:600;">No delivery records with valid LMP & Delivery Date found for ${isAncTab ? 'selected filters' : tabName}</div>`;
+            return;
+        }
+
+        const allValidRates = [...seriesPrev, ...seriesCurr].filter(v => v !== null && v !== undefined);
+        const maxRate = allValidRates.length > 0 ? Math.max(...allValidRates) : 10;
+        const yAxisMax = maxRate > 0 ? Math.ceil(maxRate * 1.2) : 10;
+
         const options = {
             series: [
                 { name: '2025-26 (Previous FY)', data: seriesPrev },
@@ -3559,7 +3648,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ],
             chart: {
                 type: 'bar',
-                height: 340,
+                height: 360,
                 fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
                 toolbar: toolbarConfig || { show: true },
                 animations: { enabled: true, easing: 'easeinout', speed: 450 },
@@ -3568,7 +3657,7 @@ document.addEventListener('DOMContentLoaded', () => {
             plotOptions: {
                 bar: {
                     horizontal: false,
-                    columnWidth: '55%',
+                    columnWidth: '74%',
                     borderRadius: 5,
                     borderRadiusApplication: 'end',
                     dataLabels: {
@@ -3576,44 +3665,26 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
             },
+            stroke: {
+                show: true,
+                width: 3,
+                colors: ['transparent']
+            },
             dataLabels: {
                 enabled: true,
-                offsetY: -18,
+                offsetY: -16,
                 style: {
-                    fontSize: '10.5px',
+                    fontSize: '9.5px',
                     fontWeight: 700,
                     fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
-                    colors: [
-                        function ({ seriesIndex, dataPointIndex, w }) {
-                            if (seriesIndex !== 1) return 'transparent';
-                            const s0 = w.config.series[0]?.data;
-                            const s1 = w.config.series[1]?.data;
-                            if (!s0 || !s1) return 'transparent';
-                            const vPrev = s0[dataPointIndex];
-                            const vCurr = s1[dataPointIndex];
-                            if (vCurr === null || vCurr === undefined || vPrev === null || vPrev === undefined) return 'transparent';
-                            const diff = vCurr - vPrev;
-                            if (diff > 0) return '#16a34a'; // Green for positive % change
-                            if (diff < 0) return '#ef4444'; // Red for negative % change
-                            return '#64748b'; // Neutral slate
-                        }
-                    ]
+                    colors: ['#dc2626', '#0369a1']
                 },
                 background: {
                     enabled: false
                 },
-                formatter: function (val, { seriesIndex, dataPointIndex, w }) {
-                    if (seriesIndex !== 1) return '';
+                formatter: function (val) {
                     if (val === null || val === undefined) return '';
-                    const s0 = w.config.series[0]?.data;
-                    if (!s0) return '';
-                    const vPrev = s0[dataPointIndex];
-                    if (vPrev === null || vPrev === undefined) return '';
-                    if (vPrev === 0) {
-                        return val > 0 ? '+100%' : '0%';
-                    }
-                    const pct = ((val - vPrev) / vPrev) * 100;
-                    return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+                    return `${val.toFixed(1)}%`;
                 }
             },
             theme: {
@@ -3627,6 +3698,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 axisTicks: { show: false }
             },
             yaxis: {
+                min: 0,
+                max: yAxisMax,
+                forceNiceScale: true,
                 title: {
                     text: 'Post Term Deliveries (% of Deliveries)',
                     style: { fontSize: '11.5px', fontWeight: 700, color: '#0f172a' }
@@ -3668,7 +3742,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 intersect: false,
                 y: {
                     formatter: function (val, { seriesIndex, dataPointIndex, w }) {
-                        if (val === null || val === undefined) return 'No data (Future Month)';
+                        if (val === null || val === undefined) {
+                            return (seriesIndex === 1 && dataPointIndex >= 9) ? 'No data (Future Month)' : 'No deliveries recorded';
+                        }
                         const m = monthsOrder[dataPointIndex];
                         const fy = seriesIndex === 1 ? '2026-27' : '2025-26';
                         const tot = (monthlyTot[fy] && monthlyTot[fy][m]) || 0;
@@ -3853,7 +3929,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderMonthlyTrendChart(currentTab, toolbarConfig);
 
         // 2. Monthly Post Term Deliveries (>42 Weeks) Trend Chart (YoY Comparison)
-        renderLateDeliveryTrendChart(toolbarConfig);
+        renderLateDeliveryTrendChart(currentTab, toolbarConfig);
 
         // 3. Delivery Place Distribution Donut Chart
         renderDeliveryPlaceChart(filteredTabPatients, toolbarConfig);
