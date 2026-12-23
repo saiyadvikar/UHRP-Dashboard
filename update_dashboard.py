@@ -699,7 +699,87 @@ def map_delivery_place(row, home_district=''):
     if 'hospital' in place: return 'Public Facility'
     return 'Other'
 
-def main():
+def clean_ogtt_facility(raw_fac):
+    """Clean OGTT test facility name, returning None if empty, '-', or 'No Facility Found'."""
+    if raw_fac is None or pd.isna(raw_fac):
+        return None
+    s = re.sub(r'\s+', ' ', str(raw_fac).strip())
+    if s.lower() in ('', 'nan', 'none', '-', 'no facility found'):
+        return None
+    return s
+
+def format_valid_dd_mmyyyy(val):
+    """Format date via format_to_dd_mmyyyy and return it only if it is a valid DD-MM-YYYY date (else None)."""
+    formatted = format_to_dd_mmyyyy(val)
+    if not formatted or formatted == '-' or not re.match(r'^\d{2}-\d{2}-\d{4}$', formatted):
+        return None
+    return formatted
+
+def detect_anc_column_indices(headers):
+    """Detect shifted ANC Line List column indices by header name with 183-col fallbacks."""
+    def find_first(pred, fallback):
+        matches = [i for i, h in enumerate(headers) if h and pred(str(h))]
+        return matches[0] if matches else fallback
+
+    return {
+        'del_comp_idx': find_first(lambda s: 'delivery complted' in s.lower(), 179),
+        'hrp_id_idx': find_first(lambda s: 'hrp identified' in s.lower(), 181),
+        'abort_idx': find_first(lambda s: 'abortion (' in s.lower(), 176),
+        'abort_p_idx': find_first(lambda s: 'place of abortion' in s.lower(), 177),
+        'anc_mat_death_idx': find_first(lambda s: 'maternal death' in s.lower(), 180),
+        'c1_col_idx': find_first(lambda s: 'first anc check-up' in s.lower(), 153),
+        'c2_col_idx': find_first(lambda s: 'second anc check-up' in s.lower(), 154),
+        'c3_col_idx': find_first(lambda s: 'third anc check-up' in s.lower(), 155),
+        'c4_col_idx': find_first(lambda s: 'fourth anc check-up' in s.lower(), 156),
+        'ogtt1_col_idx': find_first(lambda s: s.strip().lower() == 'ogtt 1', 160),
+        'ogtt1_dt_col_idx': find_first(lambda s: s.strip().lower() == 'ogtt 1 test date', 161),
+        'ogtt1_fac_col_idx': find_first(lambda s: s.strip().lower() == 'ogtt 1 test facility', 162),
+        'ogtt2_col_idx': find_first(lambda s: s.strip().lower() == 'ogtt 2', 164),
+        'ogtt2_dt_col_idx': find_first(lambda s: s.strip().lower() == 'ogtt 2 test date', 165),
+        'ogtt2_fac_col_idx': find_first(lambda s: s.strip().lower() == 'ogtt 2 test facility', 166),
+    }
+
+def extract_anc_ogtt_fields(row, col_indices):
+    """Extract OGTT 1/2 values, test dates (DD-MM-YYYY), and cleaned facilities from an ANC row."""
+    ogtt1_col_idx = col_indices['ogtt1_col_idx']
+    ogtt1_dt_col_idx = col_indices['ogtt1_dt_col_idx']
+    ogtt1_fac_col_idx = col_indices['ogtt1_fac_col_idx']
+    ogtt2_col_idx = col_indices['ogtt2_col_idx']
+    ogtt2_dt_col_idx = col_indices['ogtt2_dt_col_idx']
+    ogtt2_fac_col_idx = col_indices['ogtt2_fac_col_idx']
+
+    raw_ogtt1 = row[ogtt1_col_idx] if ogtt1_col_idx < len(row) else None
+    raw_ogtt2 = row[ogtt2_col_idx] if ogtt2_col_idx < len(row) else None
+    val_ogtt1 = None
+    val_ogtt2 = None
+    try:
+        if raw_ogtt1 is not None and str(raw_ogtt1).strip() not in ('', 'nan', 'None', '-'):
+            val_ogtt1 = float(raw_ogtt1)
+    except (ValueError, TypeError):
+        pass
+    try:
+        if raw_ogtt2 is not None and str(raw_ogtt2).strip() not in ('', 'nan', 'None', '-'):
+            val_ogtt2 = float(raw_ogtt2)
+    except (ValueError, TypeError):
+        pass
+
+    og1_dt = format_valid_dd_mmyyyy(row[ogtt1_dt_col_idx]) if ogtt1_dt_col_idx < len(row) else None
+    og1_fac = clean_ogtt_facility(row[ogtt1_fac_col_idx]) if ogtt1_fac_col_idx < len(row) else None
+    og2_dt = format_valid_dd_mmyyyy(row[ogtt2_dt_col_idx]) if ogtt2_dt_col_idx < len(row) else None
+    og2_fac = clean_ogtt_facility(row[ogtt2_fac_col_idx]) if ogtt2_fac_col_idx < len(row) else None
+    is_gdm_ogtt = ((val_ogtt1 is not None and val_ogtt1 >= 140) or (val_ogtt2 is not None and val_ogtt2 >= 140))
+
+    return {
+        'og1': val_ogtt1,
+        'og2': val_ogtt2,
+        'og1_dt': og1_dt,
+        'og1_fac': og1_fac,
+        'og2_dt': og2_dt,
+        'og2_fac': og2_fac,
+        'is_gdm': is_gdm_ogtt,
+    }
+
+def main(push_updates=True):
     print("=" * 60)
     print("    ULTRA HRP DASHBOARD — DATA PROCESSING")
     print("=" * 60)
@@ -799,6 +879,13 @@ def main():
     else:
         df_hrp['is_boh'] = False
 
+    # Twin / Multiple Pregnancy — Col 29
+    twin_col = next((c for c in df_hrp.columns if str(c).strip().lower() == 'twin / multiple pregnancy'), None)
+    if twin_col:
+        df_hrp['is_twin'] = df_hrp[twin_col].astype(str).str.strip().str.lower() == 'yes'
+    else:
+        df_hrp['is_twin'] = False
+
     # GDM — Col AS:
     # Keep only those GDM which are associated with other 6 risk factors OR documented on treatment in Col AT, Col AX (On MNT), Col AY (On Metformin), or Col AZ (On Insulin)
     df_hrp['is_gdm_raw'] = df_hrp['GDM Positive'].astype(str).str.strip().str.lower() == 'yes'
@@ -823,7 +910,7 @@ def main():
     df_hrp['is_uhrp_severe'] = (
         df_hrp['is_severe_anemia'] | df_hrp['is_pih'] | df_hrp['is_gdm'] |
         df_hrp['is_lscs'] | df_hrp['is_sickle'] | df_hrp['is_teenage'] | df_hrp['is_boh'] |
-        df_hrp['is_mat_death']
+        df_hrp['is_twin'] | df_hrp['is_mat_death']
     )
     df_hrp['has_any_risk'] = df_hrp['is_uhrp_severe'] | df_hrp['is_moderate_anemia']
 
@@ -842,7 +929,7 @@ def main():
     for label, col in [('Severe Anemia','is_severe_anemia'),('Moderate Anemia','is_moderate_anemia'),
                         ('PIH','is_pih'),('GDM','is_gdm'),('Previous LSCS','is_lscs'),
                         ('Sickle Cell','is_sickle'),('Teenage ≤17','is_teenage'),
-                        ('Complication Last Preg','is_boh')]:
+                        ('Complication Last Preg','is_boh'),('Twin / Multiple Pregnancy','is_twin')]:
         print(f"    {label}: {df_risk[col].sum()}")
 
     # ===================================================================
@@ -932,34 +1019,16 @@ def main():
         age_idx = headers.index('Age') if 'Age' in headers else 14
         mob_idx = headers.index('Mobile Number') if 'Mobile Number' in headers else 15
         
-        del_comp_indices = [i for i, h in enumerate(headers) if h and 'delivery complted' in str(h).lower()]
-        del_comp_idx = del_comp_indices[0] if del_comp_indices else 175
-        hrp_id_indices = [i for i, h in enumerate(headers) if h and 'hrp identified' in str(h).lower()]
-        hrp_id_idx = hrp_id_indices[0] if hrp_id_indices else 177
-
-        # Col 172 (FQ) Abortion & Col 173 (FR) Place of Abortion
-        abort_indices = [i for i, h in enumerate(headers) if h and 'abortion (' in str(h).lower()]
-        abort_idx = abort_indices[0] if abort_indices else 172
-        abort_p_indices = [i for i, h in enumerate(headers) if h and 'place of abortion' in str(h).lower()]
-        abort_p_idx = abort_p_indices[0] if abort_p_indices else 173
-        anc_mat_death_indices = [i for i, h in enumerate(headers) if h and 'maternal death' in str(h).lower()]
-        anc_mat_death_idx = anc_mat_death_indices[0] if anc_mat_death_indices else 176
-
-        # Official Anmol 4 ANC Checkup indicator columns (Cols 153-156)
-        c1_indices = [i for i, h in enumerate(headers) if h and 'first anc check-up' in str(h).lower()]
-        c1_col_idx = c1_indices[0] if c1_indices else 153
-        c2_indices = [i for i, h in enumerate(headers) if h and 'second anc check-up' in str(h).lower()]
-        c2_col_idx = c2_indices[0] if c2_indices else 154
-        c3_indices = [i for i, h in enumerate(headers) if h and 'third anc check-up' in str(h).lower()]
-        c3_col_idx = c3_indices[0] if c3_indices else 155
-        c4_indices = [i for i, h in enumerate(headers) if h and 'fourth anc check-up' in str(h).lower()]
-        c4_col_idx = c4_indices[0] if c4_indices else 156
-
-        # GDM Screening: OGTT 1 (Col FE / 160) & OGTT 2 (Col FG / 162)
-        ogtt1_indices = [i for i, h in enumerate(headers) if h and str(h).strip().lower() == 'ogtt 1']
-        ogtt1_col_idx = ogtt1_indices[0] if ogtt1_indices else 160
-        ogtt2_indices = [i for i, h in enumerate(headers) if h and str(h).strip().lower() == 'ogtt 2']
-        ogtt2_col_idx = ogtt2_indices[0] if ogtt2_indices else 162
+        anc_col_indices = detect_anc_column_indices(headers)
+        del_comp_idx = anc_col_indices['del_comp_idx']
+        hrp_id_idx = anc_col_indices['hrp_id_idx']
+        abort_idx = anc_col_indices['abort_idx']
+        abort_p_idx = anc_col_indices['abort_p_idx']
+        anc_mat_death_idx = anc_col_indices['anc_mat_death_idx']
+        c1_col_idx = anc_col_indices['c1_col_idx']
+        c2_col_idx = anc_col_indices['c2_col_idx']
+        c3_col_idx = anc_col_indices['c3_col_idx']
+        c4_col_idx = anc_col_indices['c4_col_idx']
 
         count_indexed = 0
         total_anc_mpids_by_year = {}
@@ -1093,34 +1162,25 @@ def main():
                                         c4_done = 1
                     all4_done = 1 if (c1_done and c2_done and c3_done and c4_done) else 0
 
-                    # OGTT 1 (Col FE / 160) & OGTT 2 (Col FG / 162) - GDM positive if either >= 140 mg/dL
-                    raw_ogtt1 = row[ogtt1_col_idx] if ogtt1_col_idx < len(row) else None
-                    raw_ogtt2 = row[ogtt2_col_idx] if ogtt2_col_idx < len(row) else None
-                    val_ogtt1 = None
-                    val_ogtt2 = None
-                    try:
-                        if raw_ogtt1 is not None and str(raw_ogtt1).strip() not in ('', 'nan', 'None', '-'):
-                            val_ogtt1 = float(raw_ogtt1)
-                    except:
-                        pass
-                    try:
-                        if raw_ogtt2 is not None and str(raw_ogtt2).strip() not in ('', 'nan', 'None', '-'):
-                            val_ogtt2 = float(raw_ogtt2)
-                    except:
-                        pass
-                    is_gdm_ogtt = ((val_ogtt1 is not None and val_ogtt1 >= 140) or (val_ogtt2 is not None and val_ogtt2 >= 140))
-                    if is_gdm_ogtt or mpid in anc_ogtt_lookup:
+                    # OGTT 1 (Col 160-162) & OGTT 2 (Col 164-166) - GDM positive if either >= 140 mg/dL
+                    og_extracted = extract_anc_ogtt_fields(row, anc_col_indices)
+                    val_ogtt1 = og_extracted['og1']
+                    val_ogtt2 = og_extracted['og2']
+                    og1_dt = og_extracted['og1_dt']
+                    og1_fac = og_extracted['og1_fac']
+                    og2_dt = og_extracted['og2_dt']
+                    og2_fac = og_extracted['og2_fac']
+                    is_gdm_ogtt = og_extracted['is_gdm']
+                    if is_gdm_ogtt or val_ogtt1 is not None or val_ogtt2 is not None or og1_dt or og1_fac or og2_dt or og2_fac or mpid in anc_ogtt_lookup:
                         prev_og = anc_ogtt_lookup.get(mpid, {})
                         anc_ogtt_lookup[mpid] = {
                             'og1': round(val_ogtt1, 1) if val_ogtt1 is not None else prev_og.get('og1'),
                             'og2': round(val_ogtt2, 1) if val_ogtt2 is not None else prev_og.get('og2'),
+                            'og1_dt': og1_dt if og1_dt is not None else prev_og.get('og1_dt'),
+                            'og1_fac': og1_fac if og1_fac is not None else prev_og.get('og1_fac'),
+                            'og2_dt': og2_dt if og2_dt is not None else prev_og.get('og2_dt'),
+                            'og2_fac': og2_fac if og2_fac is not None else prev_og.get('og2_fac'),
                             'is_gdm': is_gdm_ogtt or prev_og.get('is_gdm', False)
-                        }
-                    elif val_ogtt1 is not None or val_ogtt2 is not None:
-                        anc_ogtt_lookup[mpid] = {
-                            'og1': round(val_ogtt1, 1) if val_ogtt1 is not None else None,
-                            'og2': round(val_ogtt2, 1) if val_ogtt2 is not None else None,
-                            'is_gdm': False
                         }
 
                     anc_rec_item = {
@@ -1167,6 +1227,10 @@ def main():
                         anc_rec_item['og1'] = int(val_ogtt1) if val_ogtt1.is_integer() else round(val_ogtt1, 1)
                     if val_ogtt2 is not None:
                         anc_rec_item['og2'] = int(val_ogtt2) if val_ogtt2.is_integer() else round(val_ogtt2, 1)
+                    if og1_dt: anc_rec_item['og1_dt'] = og1_dt
+                    if og1_fac: anc_rec_item['og1_fac'] = og1_fac
+                    if og2_dt: anc_rec_item['og2_dt'] = og2_dt
+                    if og2_fac: anc_rec_item['og2_fac'] = og2_fac
                     anc_records.append(anc_rec_item)
 
                     if mpid in uhrp_mpids:
@@ -1203,6 +1267,8 @@ def main():
     # STEP 5: PREPARE FINAL PATIENTS LIST
     # ===================================================================
     print("\n[5/5] Processing HRP patient records with delivery and LR admission Hb...")
+    bt_date_col = next((c for c in df_risk.columns if str(c).strip().lower() == 'blood transfusion date'), None)
+    fcm_date_col = next((c for c in df_risk.columns if str(c).strip().lower() == 'inj fcm date'), None)
     patients_list = []
     for _, row in df_risk.iterrows():
         mpid_key = row['MP_ID_clean']
@@ -1219,6 +1285,7 @@ def main():
         if row['is_sickle']: factors.append('Sickle Cell')
         if row['is_teenage']: factors.append('Teenage Pregnancy')
         if row['is_boh']: factors.append('Complication in Last Pregnancy')
+        if row['is_twin']: factors.append('Twin / Multiple Pregnancy')
 
         # Additional HRP clinical risk tags
         sickle_raw = str(row.get('Result of sickle cell test (1. Trait 2. Disease  3. Thalassemia 4. Sickle beta Thalassemia 5.Negative 6. Not done)', '')).strip().lower()
@@ -1411,6 +1478,8 @@ def main():
         fcm_fac = str(row.get('Facility Name where FCM given', '')).strip().title()
         if fcm_fac in ('Nan', 'None', '', 'No Facility Found'):
             fcm_fac = ''
+        bt_dt_val = format_valid_dd_mmyyyy(row.get(bt_date_col)) if bt_date_col else None
+        fcm_dt_val = format_valid_dd_mmyyyy(row.get(fcm_date_col)) if fcm_date_col else None
 
         # Column AR: PIH Management Done
         pih_mgmt_raw = str(row.get('PIH Management Done (If Yes in PIH) (Methyledopa/Labetalol/Inj. MgSO4/ Nifedipine)', '')).strip()
@@ -1501,6 +1570,7 @@ def main():
             'sc': 1 if row['is_sickle'] else 0,
             'tp': 1 if row['is_teenage'] else 0,
             'bh': 1 if row['is_boh'] else 0,
+            'tw': 1 if row['is_twin'] else 0,
             'uhrp': 1 if (row['is_uhrp_severe'] or is_gdm_final == 1) else 0,
             'del': is_del_final,
             'is_abortion': 1 if is_hrp_abortion else 0,
@@ -1533,16 +1603,19 @@ def main():
         if bp_adm_val: p_dict['bp_adm'] = bp_adm_val
         if is_doses: p_dict['is_doses'] = is_doses
         if bt_val != 'No': p_dict['bt'] = bt_val
+        if bt_dt_val: p_dict['bt_dt'] = bt_dt_val
         if fcm_val == 'Yes':
             p_dict['fcm'] = 'Yes'
             if fcm_fac: p_dict['fcm_fac'] = fcm_fac
+        if fcm_dt_val: p_dict['fcm_dt'] = fcm_dt_val
         if pih_mgmt_raw: p_dict['pih_mgmt'] = pih_mgmt_raw
         if str(row.get('On MNT', '')).strip().lower() == 'yes': p_dict['gdm_mnt'] = 'Yes'
         if str(row.get('On Metformin', '')).strip().lower() == 'yes': p_dict['gdm_met'] = 'Yes'
         if str(row.get('On Insulin', '')).strip().lower() == 'yes': p_dict['gdm_ins'] = 'Yes'
         if str(row.get('GDM Mangement', '')).strip().lower() == 'yes': p_dict['gdm_mgmt_at'] = 'Yes'
-        if og_info.get('og1') is not None: p_dict['og1'] = og_info['og1']
-        if og_info.get('og2') is not None: p_dict['og2'] = og_info['og2']
+        for og_k in ('og1', 'og2', 'og1_dt', 'og1_fac', 'og2_dt', 'og2_fac'):
+            if og_info.get(og_k) is not None:
+                p_dict[og_k] = og_info[og_k]
 
         patients_list.append(p_dict)
 
@@ -1592,14 +1665,14 @@ def main():
                     hp['f'] = (hp['f'] + ', GDM') if hp.get('f') and hp['f'] not in ('N/A', 'High Risk Pregnancy') else 'GDM'
             else:
                 r['gd'] = 0
-            if hp.get('og1') is not None and r.get('og1') is None: r['og1'] = hp['og1']
-            if hp.get('og2') is not None and r.get('og2') is None: r['og2'] = hp['og2']
-            if r.get('og1') is not None and hp.get('og1') is None: hp['og1'] = r['og1']
-            if r.get('og2') is not None and hp.get('og2') is None: hp['og2'] = r['og2']
+            for og_k in ('og1', 'og2', 'og1_dt', 'og1_fac', 'og2_dt', 'og2_fac'):
+                if hp.get(og_k) is not None and r.get(og_k) is None: r[og_k] = hp[og_k]
+                if r.get(og_k) is not None and hp.get(og_k) is None: hp[og_k] = r[og_k]
             r['ls'] = hp.get('ls', 0)
             r['sc'] = hp.get('sc', 0)
             r['tp'] = hp.get('tp', 0)
             r['bh'] = hp.get('bh', 0)
+            r['tw'] = hp.get('tw', 0)
             r['uhrp'] = hp.get('uhrp', 0)
             r['pe'] = hp.get('pe', 0)
             if hp.get('f') and hp.get('f') != 'N/A':
@@ -1608,9 +1681,13 @@ def main():
                 r['is_doses'] = hp.get('is_doses')
             if hp.get('bt') and hp.get('bt') != 'No':
                 r['bt'] = hp.get('bt')
+            if hp.get('bt_dt'):
+                r['bt_dt'] = hp['bt_dt']
             if hp.get('fcm') == 'Yes':
                 r['fcm'] = 'Yes'
                 if hp.get('fcm_fac'): r['fcm_fac'] = hp.get('fcm_fac')
+            if hp.get('fcm_dt'):
+                r['fcm_dt'] = hp['fcm_dt']
             if hp.get('mat') and hp.get('mat') != 'No':
                 r['mat'] = hp['mat']
                 if hp.get('mat_place'): r['mat_place'] = hp.get('mat_place')
@@ -1730,7 +1807,7 @@ def main():
                         'd': d_info.get('fac_name') or d_info.get('fac_type') or 'Facility',
                         'del_cat': categorize_delivery_facility(d_info.get('fac_name'), d_info.get('fac_type'), d_info.get('del_at')),
                         'del_date': d_info.get('del_date', '-'),
-                        'sa': 0, 'ma': 0, 'pi': 0, 'gd': 0, 'ls': 0, 'sc': 0, 'tp': 0, 'bh': 0,
+                        'sa': 0, 'ma': 0, 'pi': 0, 'gd': 0, 'ls': 0, 'sc': 0, 'tp': 0, 'bh': 0, 'tw': 0,
                         'uhrp': 1,
                         'del': 1,
                         'is_abortion': 0,
@@ -1775,7 +1852,7 @@ def main():
                 'd': r.get('d', 'Pregnant'),
                 'del_cat': r.get('del_cat', 'Not Delivered'),
                 'del_date': r.get('del_date', '-'),
-                'sa': 0, 'ma': 0, 'pi': 0, 'gd': 1, 'ls': 0, 'sc': 0, 'tp': 0, 'bh': 0,
+                'sa': 0, 'ma': 0, 'pi': 0, 'gd': 1, 'ls': 0, 'sc': 0, 'tp': 0, 'bh': 0, 'tw': 0,
                 'uhrp': 1,
                 'del': r.get('del', 0),
                 'is_abortion': r.get('is_abortion', 0),
@@ -1802,8 +1879,8 @@ def main():
                 'cho_n': r.get('cho_n', 'N/A'),
                 'cho_p': r.get('cho_p', '')
             }
-            if r.get('og1') is not None: gdm_dict['og1'] = r['og1']
-            if r.get('og2') is not None: gdm_dict['og2'] = r['og2']
+            for og_k in ('og1', 'og2', 'og1_dt', 'og1_fac', 'og2_dt', 'og2_fac'):
+                if r.get(og_k) is not None: gdm_dict[og_k] = r[og_k]
             patients_list.append(gdm_dict)
             patients_mpids_set.add(r['id'])
 
@@ -1854,7 +1931,8 @@ def main():
     print(f"{'='*60}")
 
     # Automatically push updated files to GitHub
-    git_push_updates()
+    if push_updates:
+        git_push_updates()
 
 def git_push_updates():
     """Automatically stages, commits, and pushes updated dashboard files to GitHub."""
@@ -1924,4 +2002,5 @@ def git_push_updates():
         print(f"  WARNING: Git auto-push error: {e}")
 
 if __name__ == "__main__":
-    main()
+    no_push = "--no-push" in sys.argv[1:]
+    main(push_updates=not no_push)

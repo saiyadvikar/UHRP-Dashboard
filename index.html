@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Ultra High Risk Pregnancy (UHRP) Care Dashboard</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261123-v11-neo-tactile">
+    <link rel="stylesheet" href="style.css?v=20261223-v16-twin-ogtt-dates">
     <style>
         /* Instant 0ms Critical Startup Loader Styling */
         .uhrp-app-loader {
@@ -123,6 +123,7 @@
                     <option value="gd">GDM (Diabetes)</option>
                     <option value="ls">Previous LSCS</option>
                     <option value="tp">Teenage Pregnancy</option>
+                    <option value="tw">Twin / Multiple Pregnancy</option>
                     <option value="bh">Complication Last Preg</option>
                     <option value="all">All UHRP Cohort</option>
                 </select>
@@ -247,6 +248,16 @@
                         <span class="risk-title">Teenage Pregnancy</span>
                         <div class="risk-meta">
                             <span class="risk-count" id="risk-tp-cases">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="risk-tab-card" data-tab="tw" title="Twin / Multiple Pregnancy">
+                    <div class="risk-indicator tw-bg"></div>
+                    <div class="tab-card-body">
+                        <span class="risk-title">Twin / Multiple</span>
+                        <div class="risk-meta">
+                            <span class="risk-count" id="risk-tw-cases">0</span>
                         </div>
                     </div>
                 </div>
@@ -717,6 +728,32 @@
                         </div>
                     </div>
 
+                    <!-- Twin / Multiple Pregnancy Protocol -->
+                    <div class="protocol-card tw-border">
+                        <div class="protocol-card-header tw-header">
+                            <span class="p-icon">👯</span>
+                            <div class="p-header-info">
+                                <h3>जुड़वां / बहु-गर्भधारण प्रोटोकॉल (Twin / Multiple Pregnancy)</h3>
+                                <span class="protocol-tier-pill tw-tier">Multiple Gestation Tier</span>
+                            </div>
+                        </div>
+                        <div class="protocol-card-body">
+                            <div class="protocol-block-heading">क्लिनिकल प्रोटोकॉल (Clinical Protocol):</div>
+                            <ul class="protocol-list">
+                                <li>प्रथम तिमाही में यूएसजी (USG) द्वारा कोरियोनिसिटी एवं एम्नियोनिसिटी (Chorionicity &amp; Amnionicity) का निर्धारण अवश्य कराएं।</li>
+                                <li>भ्रूण विकास व समयपूर्व प्रसव (Preterm) जोखिम हेतु नियमित सीरियल ग्रोथ स्कैन एवं सर्वाइकल लेंथ (Cervical Length) यूएसजी कराएं।</li>
+                                <li>एनीमिया, गर्भावस्था जनित उच्च रक्तचाप (PIH) एवं समयपूर्व प्रसव पीड़ा की सतत निगरानी रखें; अतिरिक्त आयरन व फोलिक एसिड दें।</li>
+                                <li>प्रसव योजना (Birth Planning) पूर्व से केवल NICU एवं सी-सेक्शन सुविधा युक्त एफआरयू / जिला चिकित्सालय (FRU / Tertiary Center) में ही कराएं।</li>
+                            </ul>
+                            <div class="protocol-block-heading counselling-accent">गृह भेंट परामर्श बिंदु (Home Visit Counselling Points):</div>
+                            <ul class="counselling-list">
+                                <li>सामान्य गर्भावस्था की तुलना में अतिरिक्त प्रोटीन, कैलोरी, हरी सब्जियां एवं दिन में पर्याप्त विश्राम (बाईं करवट) सुनिश्चित करें।</li>
+                                <li>समय से पहले कमर दर्द, पेट में मरोड़, पानी छूटना या रक्तस्राव होने पर तत्काल 108 एम्बुलेंस से FRU / जिला अस्पताल जाएं।</li>
+                                <li>प्रसव हेतु दो रक्तदाताओं एवं नवजात देखभाल (SNCU/KMC) की पूर्व तैयारी रखें; घर पर प्रसव कदापि न कराएं।</li>
+                            </ul>
+                        </div>
+                    </div>
+
                     <!-- Bad Obstetric History Protocol -->
                     <div class="protocol-card bh-border">
                         <div class="protocol-card-header bh-header">
@@ -1102,7 +1139,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-    <script src="data.js?v=20261212-v15-loc-fix"></script>
-    <script src="app.js?v=20261212-v15-loc-fix"></script>
+    <script src="data.js?v=20261223-v16-twin-ogtt-dates"></script>
+    <script src="app.js?v=20261223-v16-twin-ogtt-dates"></script>
 </body>
 </html>

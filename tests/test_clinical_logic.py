@@ -9,6 +9,11 @@ Validates:
 
 import unittest
 import datetime
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import update_dashboard
 
 
 # ---------------------------------------------------------
@@ -470,6 +475,121 @@ class TestClinicalLogic(unittest.TestCase):
         # 4th ANC due (>= 245 days / 35w 0d)
         self.assertEqual((lmp + datetime.timedelta(days=244) - lmp).days >= 245, False)
         self.assertEqual((lmp + datetime.timedelta(days=245) - lmp).days >= 245, True)
+
+    # ---------------------------------------------------------
+    # 6. Twin/Multiple, Shifted ANC Columns, OGTT Dates/Fac, BT/FCM Dates
+    # ---------------------------------------------------------
+    def test_twin_multiple_pregnancy_classification_and_uhrp(self):
+        def classify_twin(raw_val, other_uhrp=False, mod_anemia=False):
+            is_twin = str(raw_val or '').strip().lower() == 'yes'
+            uhrp = 1 if (other_uhrp or is_twin) else 0
+            has_any_risk = bool(uhrp or mod_anemia)
+            factors = ['Twin / Multiple Pregnancy'] if is_twin else []
+            return {'tw': 1 if is_twin else 0, 'uhrp': uhrp, 'has_any_risk': has_any_risk, 'factors': factors}
+
+        res_yes = classify_twin('Yes')
+        self.assertEqual(res_yes['tw'], 1)
+        self.assertEqual(res_yes['uhrp'], 1)
+        self.assertTrue(res_yes['has_any_risk'])
+        self.assertEqual(res_yes['factors'], ['Twin / Multiple Pregnancy'])
+
+        res_yes_ws = classify_twin('  yes ')
+        self.assertEqual(res_yes_ws['tw'], 1)
+        self.assertEqual(res_yes_ws['uhrp'], 1)
+
+        res_no = classify_twin('No')
+        self.assertEqual(res_no['tw'], 0)
+        self.assertEqual(res_no['uhrp'], 0)
+        self.assertFalse(res_no['has_any_risk'])
+        self.assertEqual(res_no['factors'], [])
+
+        res_none = classify_twin(None)
+        self.assertEqual(res_none['tw'], 0)
+        self.assertEqual(res_none['uhrp'], 0)
+
+    def test_shifted_anc_column_detection_183_cols_and_fallbacks(self):
+        # Fallback indices when headers are missing/empty
+        fallback_idx = update_dashboard.detect_anc_column_indices([None] * 183)
+        self.assertEqual(fallback_idx['ogtt1_col_idx'], 160)
+        self.assertEqual(fallback_idx['ogtt1_dt_col_idx'], 161)
+        self.assertEqual(fallback_idx['ogtt1_fac_col_idx'], 162)
+        self.assertEqual(fallback_idx['ogtt2_col_idx'], 164)
+        self.assertEqual(fallback_idx['ogtt2_dt_col_idx'], 165)
+        self.assertEqual(fallback_idx['ogtt2_fac_col_idx'], 166)
+        self.assertEqual(fallback_idx['abort_idx'], 176)
+        self.assertEqual(fallback_idx['abort_p_idx'], 177)
+        self.assertEqual(fallback_idx['del_comp_idx'], 179)
+        self.assertEqual(fallback_idx['anc_mat_death_idx'], 180)
+        self.assertEqual(fallback_idx['hrp_id_idx'], 181)
+
+        # Header-name driven detection on shifted 183-col layout
+        headers = [None] * 183
+        headers[153] = 'First ANC Check-up PWs (0-12 weeks)'
+        headers[154] = 'Second ANC Check-up PWs (13-26 Weeks)'
+        headers[155] = 'Third ANC Check-up PWs (27-34 Weeks)'
+        headers[156] = 'Fourth ANC Check-up PWs (35-delivery)'
+        headers[160] = 'OGTT 1'
+        headers[161] = 'OGTT 1 Test Date'
+        headers[162] = 'OGTT 1 Test Facility'
+        headers[164] = 'OGTT 2'
+        headers[165] = 'OGTT 2 Test Date'
+        headers[166] = 'OGTT 2 Test Facility'
+        headers[176] = 'Abortion (Induced/Spontaneous/No)'
+        headers[177] = 'Place of Abortion (Govt/Pvt)'
+        headers[179] = 'Delivery Complted(Yes/ No)'
+        headers[180] = 'Maternal Death (Yes/No)'
+        headers[181] = 'HRP Identified(Yes/No)'
+
+        detected = update_dashboard.detect_anc_column_indices(headers)
+        self.assertEqual(detected['ogtt1_dt_col_idx'], 161)
+        self.assertEqual(detected['ogtt1_fac_col_idx'], 162)
+        self.assertEqual(detected['ogtt2_col_idx'], 164)
+        self.assertEqual(detected['ogtt2_dt_col_idx'], 165)
+        self.assertEqual(detected['ogtt2_fac_col_idx'], 166)
+        self.assertEqual(detected['abort_idx'], 176)
+        self.assertEqual(detected['abort_p_idx'], 177)
+        self.assertEqual(detected['del_comp_idx'], 179)
+        self.assertEqual(detected['anc_mat_death_idx'], 180)
+        self.assertEqual(detected['hrp_id_idx'], 181)
+
+    def test_ogtt_date_and_facility_extraction_non_gdm_and_omissions(self):
+        idx_map = update_dashboard.detect_anc_column_indices([None] * 183)
+        row = [None] * 183
+        # Non-GDM OGTT values (< 140) with valid dates and facilities, plus 'No Facility Found' and '-'
+        row[160] = 112.0
+        row[161] = '2026-07-24'
+        row[162] = '  CHC   Jhirnya  '
+        row[164] = 128.0
+        row[165] = '-'
+        row[166] = 'No Facility Found'
+
+        extracted = update_dashboard.extract_anc_ogtt_fields(row, idx_map)
+        self.assertFalse(extracted['is_gdm'])
+        self.assertEqual(extracted['og1'], 112.0)
+        self.assertEqual(extracted['og1_dt'], '24-07-2026')
+        self.assertEqual(extracted['og1_fac'], 'CHC Jhirnya')
+        self.assertEqual(extracted['og2'], 128.0)
+        self.assertIsNone(extracted['og2_dt'])
+        self.assertIsNone(extracted['og2_fac'])
+
+        # OGTT 2 valid date/fac and GDM positive
+        row[165] = '2026-09-04'
+        row[166] = 'PHC Sirvel'
+        row[164] = 145.0
+        extracted2 = update_dashboard.extract_anc_ogtt_fields(row, idx_map)
+        self.assertTrue(extracted2['is_gdm'])
+        self.assertEqual(extracted2['og2_dt'], '04-09-2026')
+        self.assertEqual(extracted2['og2_fac'], 'PHC Sirvel')
+
+    def test_bt_and_fcm_date_formatting_and_omission(self):
+        self.assertEqual(update_dashboard.format_valid_dd_mmyyyy('2026-07-04'), '04-07-2026')
+        self.assertEqual(update_dashboard.format_valid_dd_mmyyyy('04/07/2026'), '04-07-2026')
+        self.assertEqual(update_dashboard.format_valid_dd_mmyyyy(datetime.date(2026, 9, 9)), '09-09-2026')
+        self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy('-'))
+        self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy(''))
+        self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy(None))
+        self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy('NaT'))
+        self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy('No'))
 
 
 if __name__ == '__main__':

@@ -80,6 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ls: 'Previous LSCS',
         sc: 'Sickle Cell Disease',
         tp: 'Teenage Pregnancy',
+        tw: 'Twin / Multiple Pregnancy',
         bh: 'Complication in Last Pregnancy',
         all: 'Total UHRP Cohort'
     };
@@ -159,6 +160,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 "दक्ष प्रसव परिचारक (Skilled Birth Attendant) की देखरेख में अनिवार्य संस्थागत प्रसव कराएं।"
             ]
         },
+        tw: {
+            title: "👯 जुड़वां / बहु-गर्भधारण प्रोटोकॉल (Twin / Multiple Pregnancy)",
+            points: [
+                "प्रथम तिमाही में यूएसजी (USG) द्वारा कोरियोनिसिटी और एम्नियोनिसिटी का निर्धारण एवं नियमित सीरियल ग्रोथ व सर्वाइकल लेंथ स्कैन कराएं।",
+                "एनीमिया, प्री-एकलेम्पसिया (PIH) एवं समयपूर्व प्रसव पीड़ा (Preterm Labor) की सतत निगरानी रखें एवं अतिरिक्त आयरन-फोलिक एसिड दें।",
+                "गृह प्रसव कदापि न कराएं; प्रसव योजना केवल NICU व सी-सेक्शन सुविधा युक्त FRU / जिला अस्पताल में ही बनाएं।",
+                "समय से पहले पेट दर्द, पानी छूटना या रक्तस्राव होने पर बिना देरी किए तत्काल 108 एम्बुलेंस से अस्पताल पहुंचें।"
+            ]
+        },
         bh: {
             title: "⚠️ पूर्व गर्भावस्था में जटिलताएं (Bad Obstetric History)",
             points: [
@@ -188,6 +198,45 @@ document.addEventListener('DOMContentLoaded', () => {
             return `${parts[2]}-${parts[1]}-${parts[0]}`;
         }
         return clean;
+    }
+
+    // Helper: Clean optional metadata value (ignores placeholders like '-', 'None', 'nan')
+    function cleanMetaVal(val) {
+        if (val === null || val === undefined) return '';
+        const str = String(val).trim();
+        if (!str || str === '-' || str === 'None' || str === 'nan' || str === 'N/A' || str === 'NaT') return '';
+        return str;
+    }
+
+    // Helper: Format Inj. FCM status with optional date and facility
+    function formatFcmDisplay(p) {
+        if (p.fcm !== 'Yes') return '✕ Not Given';
+        const dt = cleanMetaVal(p.fcm_dt);
+        const fac = cleanMetaVal(p.fcm_fac);
+        const detail = (dt && fac) ? `${dt} @ ${fac}` : (dt || fac);
+        return detail ? `✓ Given (${detail})` : '✓ Given';
+    }
+
+    // Helper: Format Blood Transfusion status with units and optional date
+    function formatBtDisplay(p) {
+        const bt = cleanMetaVal(p.bt);
+        if (!bt || bt === 'No') return '✕ Not Given';
+        const dt = cleanMetaVal(p.bt_dt);
+        return dt ? `✓ Given (${bt} on ${dt})` : `✓ Given (${bt})`;
+    }
+
+    // Helper: Format OGTT-1 / OGTT-2 value (>= 140 Positive) with optional date and facility
+    function formatOgttDisplay(val, dtRaw, facRaw) {
+        const dt = cleanMetaVal(dtRaw);
+        const fac = cleanMetaVal(facRaw);
+        const meta = (dt && fac) ? `${dt} @ ${fac}` : (dt || fac);
+        const numVal = (val !== null && val !== undefined && val !== '') ? Number(val) : NaN;
+        if (!isNaN(numVal) && numVal > 0) {
+            const isPositive = numVal >= 140;
+            const base = `${val} mg/dL (${isPositive ? 'Positive' : 'Normal'})`;
+            return { isPositive, text: meta ? `${base} • ${meta}` : base };
+        }
+        return { isPositive: false, text: meta ? `✕ Not Recorded (${meta})` : '✕ Not Recorded' };
     }
 
     // Helper: Robustly parse date string (supports DD-MM-YYYY, YYYY-MM-DD, YYYY/MM/DD)
@@ -726,14 +775,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const ancFiltered = getFilteredAncPatients();
         const totalAncCount = ancFiltered.length;
 
-        const uhrpOnlyCount = filteredPatients.filter(p => p.uhrp === 1 || (p.sa || p.pi || p.gd || p.ls || p.sc || p.tp || p.bh)).length;
+        const uhrpOnlyCount = filteredPatients.filter(p => p.uhrp === 1 || (p.sa || p.pi || p.gd || p.ls || p.sc || p.tp || p.tw || p.bh)).length;
         const uhrpPct = totalAncCount > 0 ? ((uhrpOnlyCount / totalAncCount) * 100).toFixed(1) : '0.0';
 
         const totalAncCountEl = document.getElementById('total-anc-count');
         if (totalAncCountEl) totalAncCountEl.textContent = totalAncCount.toLocaleString();
 
-        const counts = { sa: 0, ma: 0, pi: 0, gd: 0, ls: 0, sc: 0, tp: 0, bh: 0, all: uhrpOnlyCount };
-        const deaths = { sa: 0, ma: 0, pi: 0, gd: 0, ls: 0, sc: 0, tp: 0, bh: 0, all: 0 };
+        const counts = { sa: 0, ma: 0, pi: 0, gd: 0, ls: 0, sc: 0, tp: 0, tw: 0, bh: 0, all: uhrpOnlyCount };
+        const deaths = { sa: 0, ma: 0, pi: 0, gd: 0, ls: 0, sc: 0, tp: 0, tw: 0, bh: 0, all: 0 };
 
         filteredPatients.forEach(p => {
             if (p.sa) counts.sa++;
@@ -743,6 +792,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (p.ls) counts.ls++;
             if (p.sc) counts.sc++;
             if (p.tp) counts.tp++;
+            if (p.tw) counts.tw++;
             if (p.bh) counts.bh++;
 
             const isDead = p.nnd && p.nnd.startsWith('Yes');
@@ -755,11 +805,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (p.ls) deaths.ls++;
                 if (p.sc) deaths.sc++;
                 if (p.tp) deaths.tp++;
+                if (p.tw) deaths.tw++;
                 if (p.bh) deaths.bh++;
             }
         });
 
-        const tabKeys = ['sa', 'ma', 'pi', 'gd', 'ls', 'sc', 'tp', 'bh'];
+        const tabKeys = ['sa', 'ma', 'pi', 'gd', 'ls', 'sc', 'tp', 'tw', 'bh'];
         tabKeys.forEach(k => {
             const casesEl = document.getElementById(`risk-${k}-cases`);
             const nmrEl = document.getElementById(`risk-${k}-nmr`);
@@ -1200,13 +1251,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 `;
             } else {
-                // 4. Other Risk Tabs (ls, sc, tp, bh): Total Registered, Delivery Overdue, Missed 2+ ANC, Not Seen by MO (4 cards)
+                // 4. Other Risk Tabs (ls, sc, tp, tw, bh): Total Registered, Delivery Overdue, Missed 2+ ANC, Not Seen by MO (4 cards)
                 kpiContainer.style.display = 'block';
                 kpiContainer.innerHTML = `
                     ${activeKpiInfo}
                     <div class="kpi-cards-grid">
                         <div class="kpi-card clickable ${kpiFilter === 'all' || kpiFilter === null ? 'active-kpi-filter' : ''}" data-kpi="all" title="View all registered cases in this risk cohort">
-                            <span class="kpi-title">📋 Total Registered</span>
+                            <span class="kpi-title">${currentTab === 'tw' ? '👯 Total Twin / Multiple' : '📋 Total Registered'}</span>
                             <span class="kpi-value">${tabPatients.length.toLocaleString()}</span>
                             <span class="kpi-subtext">All Active Cases</span>
                         </div>
@@ -1515,7 +1566,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ancFiltered = getFilteredAncPatients();
                 const totalAncForPct = ancFiltered.length;
 
-                let saCount = 0, piCount = 0, gdCount = 0, lsCount = 0, scCount = 0, tpCount = 0, bhCount = 0;
+                let saCount = 0, piCount = 0, gdCount = 0, lsCount = 0, scCount = 0, tpCount = 0, twCount = 0, bhCount = 0;
                 tabPatients.forEach(p => {
                     if (p.sa === 1) saCount++;
                     if (p.pi === 1) piCount++;
@@ -1523,6 +1574,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (p.ls === 1) lsCount++;
                     if (p.sc === 1) scCount++;
                     if (p.tp === 1) tpCount++;
+                    if (p.tw === 1) twCount++;
                     if (p.bh === 1) bhCount++;
                 });
 
@@ -1567,10 +1619,47 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="kpi-value">${tpCount.toLocaleString()}</span>
                             <span class="kpi-subtext">${pctOf(tpCount)}% of ANC</span>
                         </div>
+                        <div class="kpi-card clickable ${kpiFilter === 'tw' ? 'active-kpi-filter' : ''}" data-kpi="tw" title="Twin / Multiple Pregnancy">
+                            <span class="kpi-title">👯 Twin / Multiple</span>
+                            <span class="kpi-value">${twCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">${pctOf(twCount)}% of ANC</span>
+                        </div>
                         <div class="kpi-card clickable ${kpiFilter === 'bh' ? 'active-kpi-filter' : ''}" data-kpi="bh" title="Complication in Last Pregnancy">
                             <span class="kpi-title">⚠️ Complication Last Preg</span>
                             <span class="kpi-value">${bhCount.toLocaleString()}</span>
                             <span class="kpi-subtext">${pctOf(bhCount)}% of ANC</span>
+                        </div>
+                        <div class="kpi-card clickable missed-anc ${kpiFilter === 'missed_anc' ? 'active-kpi-filter' : ''}" data-kpi="missed_anc" title="Missed 2+ consecutive ANC visits or no visit in last 70 days">
+                            <span class="kpi-title">⚠️ Missed 2+ ANC Visits</span>
+                            <span class="kpi-value">${missedAncCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Follow-up Needed</span>
+                        </div>
+                        <div class="kpi-card clickable mo-pending ${kpiFilter === 'mo_pending' ? 'active-kpi-filter' : ''}" data-kpi="mo_pending" title="High risk case: No ANC visit conducted by Medical Officer yet — Schedule MO Exam">
+                            <span class="kpi-title">🩺 Not Seen by MO</span>
+                            <span class="kpi-value">${moPendingCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Pending MO Exam</span>
+                        </div>
+                    </div>
+                `;
+            } else if (currentTab === 'tw') {
+                let overdueCount = 0;
+                tabPatients.forEach(p => {
+                    if (isEddOverdue(p)) overdueCount++;
+                });
+
+                kpiContainer.style.display = 'block';
+                kpiContainer.innerHTML = `
+                    ${activeKpiInfo}
+                    <div class="kpi-cards-grid">
+                        <div class="kpi-card clickable ${kpiFilter === null ? 'active-kpi-filter' : ''}" data-kpi="all" title="View all Twin / Multiple Pregnancy cases">
+                            <span class="kpi-title">Total Twin / Multiple</span>
+                            <span class="kpi-value">${tabPatients.length.toLocaleString()}</span>
+                            <span class="kpi-subtext">Multiple Gestation</span>
+                        </div>
+                        <div class="kpi-card clickable overdue-kpi ${kpiFilter === 'overdue' ? 'active-kpi-filter' : ''}" data-kpi="overdue" title="Click to filter mothers whose EDD has passed but delivery is not recorded">
+                            <span class="kpi-title">⏳ Delivery Overdue</span>
+                            <span class="kpi-value">${overdueCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Past EDD • Del Pending</span>
                         </div>
                         <div class="kpi-card clickable missed-anc ${kpiFilter === 'missed_anc' ? 'active-kpi-filter' : ''}" data-kpi="missed_anc" title="Missed 2+ consecutive ANC visits or no visit in last 70 days">
                             <span class="kpi-title">⚠️ Missed 2+ ANC Visits</span>
@@ -3349,7 +3438,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 let matches = false;
                 if (isAllUhrp) {
-                    matches = (p.uhrp === 1 || p.sa === 1 || p.ma === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.bh === 1);
+                    matches = (p.uhrp === 1 || p.sa === 1 || p.ma === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.tw === 1 || p.bh === 1);
                 } else if (activeKey === 'ma') {
                     matches = (p.ma === 1);
                 } else {
@@ -3592,7 +3681,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (!isAncTab) {
                     if (activeKey === 'all') {
-                        const isUhrp = (p.uhrp === 1 || p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.bh === 1);
+                        const isUhrp = (p.uhrp === 1 || p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.tw === 1 || p.bh === 1);
                         if (!isUhrp) return;
                     } else if (activeKey === 'ma') {
                         if (p.ma !== 1) return;
@@ -4033,7 +4122,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (tabKey === 'anc') {
             return getFilteredAncPatients();
         } else if (tabKey === 'all') {
-            return base.filter(p => p.uhrp === 1 || (p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.bh === 1));
+            return base.filter(p => p.uhrp === 1 || (p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.tw === 1 || p.bh === 1));
         } else if (tabKey === 'ma') {
             return base.filter(p => p.ma === 1);
         }
@@ -4068,7 +4157,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return patientsList.filter(p => p.uhrp === 1 || p.hrp === 1);
         } else if (kpiFilter === 'overdue') {
             return patientsList.filter(p => isEddOverdue(p));
-        } else if (tabKey === 'all' && ['sa', 'pi', 'gd', 'ls', 'sc', 'tp', 'bh'].includes(kpiFilter)) {
+        } else if (tabKey === 'all' && ['sa', 'pi', 'gd', 'ls', 'sc', 'tp', 'tw', 'bh'].includes(kpiFilter)) {
             return patientsList.filter(p => p[kpiFilter] === 1);
         } else if (['sa', 'ma', 'sc', 'anc', 'all'].includes(tabKey)) {
             if (kpiFilter === 'moderate') {
@@ -4330,13 +4419,13 @@ document.addEventListener('DOMContentLoaded', () => {
                                         <div class="d-mgt-item">
                                             <span class="d-mgt-label">Inj. FCM:</span>
                                             <span class="d-mgt-badge ${p.fcm === 'Yes' ? 'mgt-yes' : 'mgt-no'}">
-                                                ${p.fcm === 'Yes' ? `✓ Given ${p.fcm_fac ? `(${p.fcm_fac})` : ''}` : '✕ Not Given'}
+                                                ${formatFcmDisplay(p)}
                                             </span>
                                         </div>
                                         <div class="d-mgt-item">
                                             <span class="d-mgt-label">Blood Transfusion (BT):</span>
-                                            <span class="d-mgt-badge ${(p.bt && p.bt !== 'No') ? 'mgt-yes' : 'mgt-no'}">
-                                                ${(p.bt && p.bt !== 'No') ? `✓ Given (${p.bt})` : '✕ Not Given'}
+                                            <span class="d-mgt-badge ${(p.bt && p.bt !== 'No' && p.bt !== '-') ? 'mgt-yes' : 'mgt-no'}">
+                                                ${formatBtDisplay(p)}
                                             </span>
                                         </div>
                                         <div class="d-mgt-item">
@@ -4361,22 +4450,26 @@ document.addEventListener('DOMContentLoaded', () => {
                                     </div>
                                 </div>
                                 ` : ''}
-                                ${showGdmMgmt ? `
+                                ${showGdmMgmt ? (() => {
+                                    const og1Info = formatOgttDisplay(p.og1, p.og1_dt, p.og1_fac);
+                                    const og2Info = formatOgttDisplay(p.og2, p.og2_dt, p.og2_fac);
+                                    return `
                                 <div class="drawer-management-bar drawer-gdm-bar" style="background:#ffffff; border: 1px solid #bae6fd; border-left:4px solid #0284c7; margin-bottom: 0.6rem; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);">
                                     <span class="d-mgt-heading" style="color:#075985;">💊 GDM Clinical Management & OGTT Screen:</span>
                                     <div class="d-mgt-grid">
                                         <div class="d-mgt-item">
                                             <span class="d-mgt-label">OGTT-1 (Col FE):</span>
-                                            <span class="d-mgt-badge ${p.og1 ? (p.og1 > 140 ? 'mgt-yes' : 'mgt-no') : 'mgt-no'}">
-                                                ${p.og1 ? `${p.og1} mg/dL ${p.og1 > 140 ? '(>140 Positive)' : '(Normal)'}` : '✕ Not Recorded'}
+                                            <span class="d-mgt-badge ${og1Info.isPositive ? 'mgt-yes' : 'mgt-no'}">
+                                                ${og1Info.text}
                                             </span>
                                         </div>
                                         <div class="d-mgt-item">
                                             <span class="d-mgt-label">OGTT-2 (Col FG):</span>
-                                            <span class="d-mgt-badge ${p.og2 ? (p.og2 > 140 ? 'mgt-yes' : 'mgt-no') : 'mgt-no'}">
-                                                ${p.og2 ? `${p.og2} mg/dL ${p.og2 > 140 ? '(>140 Positive)' : '(Normal)'}` : '✕ Not Recorded'}
+                                            <span class="d-mgt-badge ${og2Info.isPositive ? 'mgt-yes' : 'mgt-no'}">
+                                                ${og2Info.text}
                                             </span>
-                                        </div>
+                                        </div>`;
+                                })() + `
                                         <div class="d-mgt-item">
                                             <span class="d-mgt-label">Medical Nutrition Therapy (MNT):</span>
                                             <span class="d-mgt-badge ${p.gdm_mnt === 'Yes' ? 'mgt-yes' : 'mgt-no'}">
@@ -5340,9 +5433,17 @@ document.addEventListener('DOMContentLoaded', () => {
             'BP at Admission': p.bp_adm || '-',
             'MO Checkup Done': hasMoVisit(p) ? 'Yes' : 'No (Pending)',
             'Inj FCM': p.fcm || 'No',
+            'Inj FCM Date': p.fcm_dt || '-',
             'FCM Facility': p.fcm_fac || '-',
             'Blood Transfusion': p.bt || 'No',
+            'Blood Transfusion Date': p.bt_dt || '-',
             'Iron Sucrose Doses': (p.is_doses && p.is_doses.length > 0) ? p.is_doses.join(', ') : 'None',
+            'OGTT-1 (mg/dL)': (p.og1 !== null && p.og1 !== undefined && p.og1 !== '') ? p.og1 : '-',
+            'OGTT-1 Date': p.og1_dt || '-',
+            'OGTT-1 Facility': p.og1_fac || '-',
+            'OGTT-2 (mg/dL)': (p.og2 !== null && p.og2 !== undefined && p.og2 !== '') ? p.og2 : '-',
+            'OGTT-2 Date': p.og2_dt || '-',
+            'OGTT-2 Facility': p.og2_fac || '-',
             'Maternal Death': p.mat || 'No',
             'Place of Maternal Death': p.mat_place || '',
             'Direct Cause of Maternal Death': p.mat_dir || '',
@@ -6000,8 +6101,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 ${showAnemia ? `
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.45rem; background:#ffffff; border-radius:8px; padding:0.55rem 0.65rem; border:1px solid ${statusDone ? '#a7f3d0' : '#fed7aa'}; font-size:0.78rem;">
-                    <div><span style="color:#64748b; font-weight:700;">Inj. FCM:</span> <strong style="color:#0f172a;">${p.fcm === 'Yes' ? `✓ Given ${p.fcm_fac ? `(${p.fcm_fac})` : ''}` : '✕ Not Given'}</strong></div>
-                    <div><span style="color:#64748b; font-weight:700;">Blood Transfusion:</span> <strong style="color:#0f172a;">${p.bt || 'No'}</strong></div>
+                    <div><span style="color:#64748b; font-weight:700;">Inj. FCM:</span> <strong style="color:#0f172a;">${formatFcmDisplay(p)}</strong></div>
+                    <div><span style="color:#64748b; font-weight:700;">Blood Transfusion:</span> <strong style="color:#0f172a;">${formatBtDisplay(p)}</strong></div>
                     <div style="grid-column:1/-1;"><span style="color:#64748b; font-weight:700;">Iron Sucrose Doses:</span> <strong style="color:#0f172a;">${(p.is_doses && p.is_doses.length > 0) ? p.is_doses.join(', ') : 'None'}</strong></div>
                 </div>` : ''}
 
@@ -6010,11 +6111,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span style="color:#64748b; font-weight:700;">Antihypertensive Rx:</span> <strong style="color:${isPihDone ? '#059669' : '#ea580c'};">${isPihDone ? `✓ ${p.pih_mgmt}` : '✕ Not Recorded / Doctor Exam Pending'}</strong>
                 </div>` : ''}
 
-                ${showGdm ? `
-                <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:0.35rem; background:#ffffff; border-radius:8px; padding:0.45rem 0.65rem; border:1px solid ${statusDone ? '#a7f3d0' : '#fed7aa'}; font-size:0.75rem; margin-bottom:0.35rem;">
-                    <div><span style="color:#64748b; font-weight:700;">OGTT-1:</span> <strong style="color:${p.og1 && p.og1 > 140 ? '#dc2626' : '#0f172a'};">${p.og1 ? `${p.og1} mg/dL ${p.og1 > 140 ? '(High)' : ''}` : 'Not done'}</strong></div>
-                    <div><span style="color:#64748b; font-weight:700;">OGTT-2:</span> <strong style="color:${p.og2 && p.og2 > 140 ? '#dc2626' : '#0f172a'};">${p.og2 ? `${p.og2} mg/dL ${p.og2 > 140 ? '(High)' : ''}` : 'Not done'}</strong></div>
-                </div>
+                ${showGdm ? (() => {
+                    const og1Info = formatOgttDisplay(p.og1, p.og1_dt, p.og1_fac);
+                    const og2Info = formatOgttDisplay(p.og2, p.og2_dt, p.og2_fac);
+                    return `
+                <div style="display:grid; grid-template-columns:1fr; gap:0.35rem; background:#ffffff; border-radius:8px; padding:0.45rem 0.65rem; border:1px solid ${statusDone ? '#a7f3d0' : '#fed7aa'}; font-size:0.75rem; margin-bottom:0.35rem;">
+                    <div><span style="color:#64748b; font-weight:700;">OGTT-1:</span> <strong style="color:${og1Info.isPositive ? '#dc2626' : '#0f172a'};">${og1Info.text}</strong></div>
+                    <div><span style="color:#64748b; font-weight:700;">OGTT-2:</span> <strong style="color:${og2Info.isPositive ? '#dc2626' : '#0f172a'};">${og2Info.text}</strong></div>
+                </div>`;
+                })() + `
                 <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.35rem; background:#ffffff; border-radius:8px; padding:0.55rem 0.65rem; border:1px solid ${statusDone ? '#a7f3d0' : '#fed7aa'}; font-size:0.76rem;">
                     <div><span style="color:#64748b; font-weight:700;">MNT:</span> <strong>${p.gdm_mnt === 'Yes' ? '✓ Yes' : '✕ No'}</strong></div>
                     <div><span style="color:#64748b; font-weight:700;">Metformin:</span> <strong>${p.gdm_met === 'Yes' ? '✓ Yes' : '✕ No'}</strong></div>
