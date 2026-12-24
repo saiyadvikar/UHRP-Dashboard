@@ -38,11 +38,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Chart Instances for Section 2 (Charts View)
     let monthlyTrendChartInstance = null;
-    let deliveryChart2026Instance = null;
-    let deliveryChart2025Instance = null;
+    let deliveryPlaceChartInstance = null;
     let deliveryTypeChart2025Instance = null;
     let deliveryTypeChart2026Instance = null;
     let currentDeliveryGaFilter = 'all'; // 'all', 'preterm', 'lateterm'
+    let currentDeliveryMetric = 'pct'; // 'pct' | 'count'
 
     // Hierarchy Mappings for Cascading Filters
     let blockToPhcMap = {};
@@ -647,11 +647,17 @@ document.addEventListener('DOMContentLoaded', () => {
         currentPage = 1;
         updateSortIcons();
 
-        // Reset Delivery Place GA Filter
+        // Reset Delivery Place GA & Metric Filters
         currentDeliveryGaFilter = 'all';
         const gaBtns = document.querySelectorAll('.delivery-ga-btn');
         gaBtns.forEach(btn => {
             btn.classList.toggle('active', btn.getAttribute('data-ga') === 'all');
+        });
+
+        currentDeliveryMetric = 'pct';
+        const metricBtns = document.querySelectorAll('.delivery-metric-btn');
+        metricBtns.forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-metric') === 'pct');
         });
 
         initializedCharts = {};
@@ -1837,176 +1843,277 @@ document.addEventListener('DOMContentLoaded', () => {
         'Other Facility': '#64748b'
     };
 
-    // Render a single financial year's delivery place donut chart
-    function renderSingleDeliveryDonut(fy, cases, toolbarConfig) {
-        const chartElId = `chart-delivery-${fy}`;
-        const chartEl = document.getElementById(chartElId);
-        if (!chartEl) return;
-
-        if (fy === '2026-27' && deliveryChart2026Instance) {
-            deliveryChart2026Instance.destroy();
-            deliveryChart2026Instance = null;
-        } else if (fy === '2025-26' && deliveryChart2025Instance) {
-            deliveryChart2025Instance.destroy();
-            deliveryChart2025Instance = null;
+    // Render Delivery Place 24-Month Trendline Chart (Apr 2025 – Mar 2027)
+    function renderDeliveryPlaceChart(tabKeyOrPatients, toolbarConfig) {
+        if (deliveryPlaceChartInstance) {
+            deliveryPlaceChartInstance.destroy();
+            deliveryPlaceChartInstance = null;
         }
 
+        const chartEl = document.getElementById('chart-delivery-place');
+        if (!chartEl) return;
         chartEl.innerHTML = '';
 
-        if (!cases || cases.length === 0) {
-            chartEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:280px;color:#64748b;font-size:12.5px;font-weight:600;">No delivery records for this selection (0 deliveries)</div>`;
-            return;
+        const titleEl = document.getElementById('chart-delivery-title');
+        const badgeEl = document.getElementById('chart-delivery-badge');
+
+        const activeKey = (typeof tabKeyOrPatients === 'string' && tabKeyOrPatients) ? tabKeyOrPatients : (currentTab || 'anc');
+        const isAncTab = (activeKey === 'anc');
+        const tabName = TAB_NAMES[activeKey] || activeKey.toUpperCase();
+        const tabPrefix = isAncTab ? '' : `${tabName} — `;
+
+        const blockVal = document.getElementById(elementIds.block)?.value || 'All';
+        const phcVal = document.getElementById(elementIds.phc)?.value || 'All';
+        const subVal = document.getElementById(elementIds.subcenter)?.value || 'All';
+
+        const locParts = [];
+        if (blockVal !== 'All') locParts.push(`${blockVal} Block`);
+        if (phcVal !== 'All') locParts.push(cleanPhcName(phcVal));
+        if (subVal !== 'All') locParts.push(subVal);
+        const locSuffix = locParts.length > 0 ? ` (${locParts.join(' › ')})` : '';
+
+        if (titleEl) {
+            titleEl.textContent = `🏥 ${tabPrefix}Delivery Place 24-Month Trend${locSuffix}`;
         }
 
-        const catOrder = ['DH', 'CHC', 'PHC', 'CH', 'Medical College', 'Private hospitals', 'Home', 'in transit', 'Other Facility'];
-        const delCounts = {};
+        const monthKeys = [
+            '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09',
+            '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
+            '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09',
+            '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'
+        ];
+        const monthLabels = [
+            'Apr 25', 'May 25', 'Jun 25', 'Jul 25', 'Aug 25', 'Sep 25',
+            'Oct 25', 'Nov 25', 'Dec 25', 'Jan 26', 'Feb 26', 'Mar 26',
+            'Apr 26', 'May 26', 'Jun 26', 'Jul 26', 'Aug 26', 'Sep 26',
+            'Oct 26', 'Nov 26', 'Dec 26', 'Jan 27', 'Feb 27', 'Mar 27'
+        ];
+        const monthIndexMap = {};
+        monthKeys.forEach((k, idx) => { monthIndexMap[k] = idx; });
 
-        cases.forEach(p => {
+        const dData = (typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {})) || {};
+
+        // Find latest month index with any delivery in district dataset so future months plot null cleanly
+        let maxMonthIdx = -1;
+        (dData.anc_patients || []).forEach(p => {
+            if (p.del !== 1) return;
+            const dDel = parseDate(p.del_date);
+            if (!dDel) return;
+            const ym = `${dDel.getUTCFullYear()}-${String(dDel.getUTCMonth() + 1).padStart(2, '0')}`;
+            const idx = monthIndexMap[ym];
+            if (idx !== undefined && idx > maxMonthIdx) {
+                maxMonthIdx = idx;
+            }
+        });
+
+        const rawPool = isAncTab ? (dData.anc_patients || []) : (dData.patients || []);
+        const monthTotals = new Array(24).fill(0);
+        const catMonthCounts = {};
+        const catTotals = {};
+        let totalDeliveries = 0;
+        let count2526 = 0;
+        let count2627 = 0;
+        let filteredMaxIdx = -1;
+
+        const normBlock = blockVal !== 'All' ? normalizeLocKey(blockVal) : null;
+        const normPhc = phcVal !== 'All' ? normalizeLocKey(phcVal) : null;
+        const normSub = subVal !== 'All' ? normalizeLocKey(subVal) : null;
+
+        rawPool.forEach(p => {
+            if (p.del !== 1) return;
+
+            if (activeKey === 'all') {
+                const isUhrp = (p.uhrp === 1 || p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.tw === 1 || p.bh === 1);
+                if (!isUhrp) return;
+            } else if (!isAncTab) {
+                if (p[activeKey] !== 1) return;
+            }
+
+            if (normBlock && normalizeLocKey(p.b) !== normBlock) return;
+            if (normPhc && normalizeLocKey(p.phc) !== normPhc) return;
+            if (normSub && normalizeLocKey(p.sub) !== normSub) return;
+
+            if (currentDeliveryGaFilter === 'preterm') {
+                const ga = getPatientCurrentGaWeeks(p);
+                if (ga === null || ga >= 34) return;
+            } else if (currentDeliveryGaFilter === 'lateterm') {
+                const ga = getPatientCurrentGaWeeks(p);
+                if (ga === null || ga <= 42) return;
+            }
+
+            const dDel = parseDate(p.del_date);
+            if (!dDel) return;
+            const ym = `${dDel.getUTCFullYear()}-${String(dDel.getUTCMonth() + 1).padStart(2, '0')}`;
+            const mIdx = monthIndexMap[ym];
+            if (mIdx === undefined) return;
+
             let cat = p.del_cat;
             if (!cat || cat === 'Public Facility' || cat === 'Facility') {
                 cat = categorizeDeliveryName(p.d);
             }
-            delCounts[cat] = (delCounts[cat] || 0) + 1;
+
+            if (!catMonthCounts[cat]) {
+                catMonthCounts[cat] = new Array(24).fill(0);
+            }
+            catMonthCounts[cat][mIdx] += 1;
+            catTotals[cat] = (catTotals[cat] || 0) + 1;
+            monthTotals[mIdx] += 1;
+            totalDeliveries += 1;
+            if (mIdx < 12) count2526 += 1;
+            else count2627 += 1;
+            if (mIdx > filteredMaxIdx) filteredMaxIdx = mIdx;
         });
 
-        const presentCats = catOrder.filter(c => (delCounts[c] || 0) > 0);
-        Object.keys(delCounts).forEach(c => {
-            if (!presentCats.includes(c) && delCounts[c] > 0) {
+        const isPct = (currentDeliveryMetric !== 'count');
+        let gaLabel = 'All Deliveries';
+        if (currentDeliveryGaFilter === 'preterm') gaLabel = 'Pre-term (<34 Weeks)';
+        else if (currentDeliveryGaFilter === 'lateterm') gaLabel = 'Late Term (>42 Weeks)';
+        const metricLabel = isPct ? '% Share' : 'Count';
+
+        if (badgeEl) {
+            badgeEl.textContent = `${gaLabel} • ${metricLabel}: ${totalDeliveries.toLocaleString()} Total (25-26: ${count2526.toLocaleString()} | 26-27: ${count2627.toLocaleString()})`;
+            badgeEl.style.background = '#e0f2fe';
+            badgeEl.style.color = '#0369a1';
+        }
+
+        if (totalDeliveries === 0) {
+            chartEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:320px;color:#64748b;font-size:12.5px;font-weight:600;">No delivery records in Apr 2025 – Mar 2027 for this selection (0 deliveries)</div>`;
+            return;
+        }
+
+        const effectiveMaxIdx = Math.max(maxMonthIdx, filteredMaxIdx);
+        const catOrder = ['DH', 'CHC', 'PHC', 'CH', 'Medical College', 'Private hospitals', 'Home', 'in transit', 'Other Facility'];
+        const presentCats = catOrder.filter(c => (catTotals[c] || 0) > 0);
+        Object.keys(catTotals).forEach(c => {
+            if (!presentCats.includes(c) && catTotals[c] > 0) {
                 presentCats.push(c);
             }
         });
 
-        const delCategories = presentCats;
-        const delSeries = delCategories.map(d => delCounts[d]);
-        const chartColors = delCategories.map(c => deliveryColorMap[c] || '#64748b');
+        let maxYVal = 0;
+        const series = presentCats.map(cat => {
+            const counts = catMonthCounts[cat] || [];
+            const data = monthKeys.map((k, idx) => {
+                if (idx > effectiveMaxIdx) return null;
+                const cnt = counts[idx] || 0;
+                const tot = monthTotals[idx] || 0;
+                if (isPct) {
+                    if (tot === 0) return null;
+                    const val = parseFloat(((cnt / tot) * 100).toFixed(2));
+                    if (val > maxYVal) maxYVal = val;
+                    return val;
+                }
+                if (cnt > maxYVal) maxYVal = cnt;
+                return cnt;
+            });
+            return { name: cat, data };
+        });
+
+        const chartColors = presentCats.map(c => deliveryColorMap[c] || '#64748b');
+        const effectiveToolbar = toolbarConfig || {
+            show: true,
+            tools: { download: true, selection: false, zoom: false, zoomin: false, zoomout: false, pan: false, reset: false }
+        };
 
         const options = {
-            series: delSeries,
-            labels: delCategories,
+            series: series,
             chart: {
-                type: 'donut',
-                height: 290,
+                type: 'line',
+                height: 360,
                 fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
-                toolbar: toolbarConfig || { show: true },
+                toolbar: effectiveToolbar,
+                animations: { enabled: true, easing: 'easeinout', speed: 400 },
                 background: 'transparent',
-                animations: { enabled: true, easing: 'easeinout', speed: 400 }
+                zoom: { enabled: false }
             },
             theme: { mode: 'light' },
-            plotOptions: {
-                pie: {
-                    donut: {
-                        size: '68%',
-                        labels: {
-                            show: true,
-                            name: { fontSize: '12px', fontWeight: 600, color: '#64748b' },
-                            value: { fontSize: '17px', fontWeight: 800, color: '#0f172a' },
-                            total: {
-                                show: true,
-                                label: 'Total',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                color: '#64748b',
-                                formatter: function(w) {
-                                    return w.globals.seriesTotals.reduce((a, b) => a + b, 0).toLocaleString();
-                                }
-                            }
-                        }
-                    }
+            colors: chartColors,
+            stroke: {
+                curve: 'smooth',
+                width: 2.5
+            },
+            markers: {
+                size: 3,
+                strokeWidth: 0,
+                hover: { size: 5 }
+            },
+            dataLabels: { enabled: false },
+            xaxis: {
+                categories: monthLabels,
+                labels: {
+                    rotate: -35,
+                    rotateAlways: false,
+                    hideOverlappingLabels: true,
+                    style: { fontSize: '11px', fontWeight: 600, colors: '#64748b' }
+                },
+                axisBorder: { show: true, color: '#cbd5e1' },
+                axisTicks: { show: false }
+            },
+            yaxis: {
+                min: 0,
+                ...(isPct && maxYVal > 85 ? { max: 100 } : {}),
+                forceNiceScale: true,
+                title: {
+                    text: isPct ? '% Share of Monthly Deliveries' : 'Deliveries (Count)',
+                    style: { fontSize: '11.5px', fontWeight: 700, color: '#0f172a' }
+                },
+                labels: {
+                    formatter: function (val) {
+                        if (val === null || val === undefined) return '';
+                        return isPct ? `${val.toFixed(0)}%` : Math.round(val).toLocaleString();
+                    },
+                    style: { fontSize: '11px', fontWeight: 600, colors: '#64748b' }
                 }
             },
-            colors: chartColors,
-            dataLabels: { enabled: true, style: { fontSize: '11px', fontWeight: 'bold' } },
             legend: {
                 position: 'bottom',
-                fontSize: '11px',
+                fontSize: '11.5px',
                 fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
                 labels: { colors: '#334155' },
-                markers: { radius: 12, width: 8, height: 8 },
-                onItemHover: { highlightDataSeries: true }
+                markers: { radius: 12, width: 9, height: 9 },
+                itemMargin: { horizontal: 10, vertical: 4 },
+                onItemHover: { highlightDataSeries: true },
+                formatter: function (seriesName) {
+                    const cTot = catTotals[seriesName] || 0;
+                    const overallPct = totalDeliveries > 0 ? ((cTot / totalDeliveries) * 100).toFixed(1) : '0.0';
+                    return `${seriesName} — ${cTot.toLocaleString()} (${overallPct}%)`;
+                }
+            },
+            grid: {
+                borderColor: 'rgba(226, 232, 240, 0.9)',
+                strokeDashArray: 4,
+                padding: { top: 10, right: 12 }
             },
             tooltip: {
                 theme: 'light',
+                shared: true,
+                intersect: false,
+                x: {
+                    formatter: function (val, opts) {
+                        const idx = opts?.dataPointIndex;
+                        const label = (idx !== undefined && monthLabels[idx]) ? monthLabels[idx] : val;
+                        const tot = (idx !== undefined && monthTotals[idx]) ? monthTotals[idx] : 0;
+                        return `${label} — ${tot.toLocaleString()} Total Deliveries`;
+                    }
+                },
                 y: {
-                    formatter: function(val) {
-                        const total = delSeries.reduce((a, b) => a + b, 0);
-                        const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
-                        return `${val.toLocaleString()} (${pct}%)`;
+                    formatter: function (val, { seriesIndex, dataPointIndex, w }) {
+                        if (val === null || val === undefined) return 'No data';
+                        const catName = w.config.series[seriesIndex]?.name;
+                        const cnt = (catMonthCounts[catName] && catMonthCounts[catName][dataPointIndex]) || 0;
+                        const tot = monthTotals[dataPointIndex] || 0;
+                        const pct = tot > 0 ? ((cnt / tot) * 100).toFixed(2) : '0.00';
+                        if (isPct) {
+                            return `${pct}% (${cnt.toLocaleString()} / ${tot.toLocaleString()} deliveries)`;
+                        }
+                        return `${cnt.toLocaleString()} deliveries (${pct}%)`;
                     }
                 }
             }
         };
 
-        const chartInstance = new ApexCharts(chartEl, options);
-        chartInstance.render();
-
-        if (fy === '2026-27') deliveryChart2026Instance = chartInstance;
-        else deliveryChart2025Instance = chartInstance;
-    }
-
-    // Render Delivery Place Distribution Charts (Side-by-Side YoY)
-    function renderDeliveryPlaceChart(patients, toolbarConfig) {
-        const blockVal = document.getElementById(elementIds.block)?.value || 'All';
-        const phcVal = document.getElementById(elementIds.phc)?.value || 'All';
-        const subVal = document.getElementById(elementIds.subcenter)?.value || 'All';
-
-        const rawPool = currentTab === 'anc' ? (DASHBOARD_DATA.anc_patients || []) : (DASHBOARD_DATA.patients || []);
-
-        function getDeliveredCasesForFY(fy) {
-            let cases = rawPool.filter(p => {
-                if (p.del !== 1) return false;
-                if (p.y !== fy) return false;
-                if (blockVal !== 'All' && (p.b || '').toLowerCase() !== blockVal.toLowerCase()) return false;
-                if (phcVal !== 'All' && (p.phc || '').toLowerCase() !== phcVal.toLowerCase()) return false;
-                if (subVal !== 'All' && (p.sub || '').toLowerCase() !== subVal.toLowerCase()) return false;
-                if (currentTab !== 'anc' && currentTab !== 'all') {
-                    if (p[currentTab] !== 1) return false;
-                }
-                return true;
-            });
-
-            // Filter by selected Gestational Age cohort
-            if (currentDeliveryGaFilter === 'preterm') {
-                cases = cases.filter(p => {
-                    const ga = getPatientCurrentGaWeeks(p);
-                    return ga !== null && ga < 34;
-                });
-            } else if (currentDeliveryGaFilter === 'lateterm') {
-                cases = cases.filter(p => {
-                    const ga = getPatientCurrentGaWeeks(p);
-                    return ga !== null && ga > 42;
-                });
-            }
-            return cases;
-        }
-
-        const cases26 = getDeliveredCasesForFY('2026-27');
-        const cases25 = getDeliveredCasesForFY('2025-26');
-
-        // Update overall badge and title
-        const badgeEl = document.getElementById('chart-delivery-badge');
-        let gaLabel = 'All Deliveries';
-        if (currentDeliveryGaFilter === 'preterm') gaLabel = 'Pre-term (<34 Weeks)';
-        else if (currentDeliveryGaFilter === 'lateterm') gaLabel = 'Late Term (>42 Weeks)';
-
-        if (badgeEl) {
-            badgeEl.textContent = `${gaLabel}: ${(cases25.length + cases26.length).toLocaleString()} Total (25-26: ${cases25.length.toLocaleString()} | 26-27: ${cases26.length.toLocaleString()})`;
-            badgeEl.style.background = '#e0f2fe';
-            badgeEl.style.color = '#0369a1';
-        }
-
-        const badge25El = document.getElementById('badge-delivery-2025-26');
-        if (badge25El) {
-            badge25El.textContent = `${cases25.length.toLocaleString()} Deliveries`;
-        }
-        const badge26El = document.getElementById('badge-delivery-2026-27');
-        if (badge26El) {
-            badge26El.textContent = `${cases26.length.toLocaleString()} Deliveries`;
-        }
-
-        const effectiveToolbar = toolbarConfig || { show: true, tools: { download: true, selection: false, zoom: false, zoomin: false, zoomout: false, pan: false, reset: false } };
-
-        renderSingleDeliveryDonut('2025-26', cases25, effectiveToolbar);
-        renderSingleDeliveryDonut('2026-27', cases26, effectiveToolbar);
+        deliveryPlaceChartInstance = new ApexCharts(chartEl, options);
+        deliveryPlaceChartInstance.render();
     }
 
     // Download any chart directly as SVG file
@@ -4060,8 +4167,8 @@ document.addEventListener('DOMContentLoaded', () => {
         // 2. Monthly Post Term Deliveries (>42 Weeks) Trend Chart (YoY Comparison)
         renderLateDeliveryTrendChart(currentTab, toolbarConfig);
 
-        // 3. Delivery Place Distribution Donut Chart
-        renderDeliveryPlaceChart(filteredTabPatients, toolbarConfig);
+        // 3. Delivery Place 24-Month Trendline Chart
+        renderDeliveryPlaceChart(currentTab, toolbarConfig);
 
         // 4. Type of Delivery Pie Charts (YoY Comparison from Delivery Line List Column AB)
         renderDeliveryTypeCharts(toolbarConfig);
@@ -5576,6 +5683,18 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
 
+        // Delivery Place Metric Toggles (% Share vs Count)
+        const metricBtns = document.querySelectorAll('.delivery-metric-btn');
+        metricBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                metricBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentDeliveryMetric = btn.getAttribute('data-metric') || 'pct';
+                saveDashboardState();
+                renderDeliveryPlaceChart();
+            });
+        });
+
         const searchInput = document.getElementById(elementIds.searchInput);
         if (searchInput) {
             searchInput.addEventListener('input', debounce(() => {
@@ -5709,6 +5828,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 subcenter: subVal,
                 delivery: delVal,
                 deliveryGa: currentDeliveryGaFilter || 'all',
+                deliveryMetric: currentDeliveryMetric || 'pct',
                 dpmuCohort: dpmuSelectedCohort || 'matured',
                 dpmuExcludeAbortions: !!dpmuExcludeAbortions,
                 dpmuExcludePreterm: !!dpmuExcludePreterm
@@ -5811,6 +5931,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const gaBtns = document.querySelectorAll('.delivery-ga-btn');
                 gaBtns.forEach(btn => {
                     btn.classList.toggle('active', btn.getAttribute('data-ga') === currentDeliveryGaFilter);
+                });
+            }
+
+            // Restore Delivery Place Metric Toggle (% Share vs Count)
+            if (saved.deliveryMetric && ['pct', 'count'].includes(saved.deliveryMetric)) {
+                currentDeliveryMetric = saved.deliveryMetric;
+                const metricBtns = document.querySelectorAll('.delivery-metric-btn');
+                metricBtns.forEach(btn => {
+                    btn.classList.toggle('active', btn.getAttribute('data-metric') === currentDeliveryMetric);
                 });
             }
 

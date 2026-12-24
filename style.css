@@ -3116,6 +3116,10 @@ tr.expandable-row.expanded-row-active {
 
     align-items: center;
 
+    flex-wrap: wrap;
+
+    gap: 0.75rem;
+
     margin-bottom: 1rem;
 
 }
@@ -3147,10 +3151,19 @@ tr.expandable-row.expanded-row-active {
     width: 100%;
 }
 
-/* Delivery Place Gestational Age Toggles & Side-by-Side YoY Grid */
-.delivery-ga-toggle-group {
+/* Delivery Place Gestational Age & Metric Toggles & Side-by-Side YoY Grid */
+.delivery-controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.delivery-ga-toggle-group,
+.delivery-metric-toggle-group {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.3rem;
     background: rgba(241, 245, 249, 0.85);
     backdrop-filter: blur(14px);
@@ -3169,7 +3182,8 @@ tr.expandable-row.expanded-row-active {
     white-space: nowrap;
 }
 
-.delivery-ga-btn {
+.delivery-ga-btn,
+.delivery-metric-btn {
     border: none;
     background: transparent;
     padding: 0.32rem 0.65rem;
@@ -3183,12 +3197,14 @@ tr.expandable-row.expanded-row-active {
     white-space: nowrap;
 }
 
-.delivery-ga-btn:hover {
+.delivery-ga-btn:hover,
+.delivery-metric-btn:hover {
     color: #0f172a;
     background: rgba(255, 255, 255, 0.65);
 }
 
-.delivery-ga-btn.active {
+.delivery-ga-btn.active,
+.delivery-metric-btn.active {
     background: #ffffff;
     color: #0284c7;
     box-shadow: 0 2px 8px rgba(2, 132, 199, 0.15), 0 0 0 1px rgba(2, 132, 199, 0.3);
@@ -5875,6 +5891,7 @@ th.col-spotlight {
 .uhrp-modal-close-btn,
 .anmol-btn-action,
 .delivery-ga-btn,
+.delivery-metric-btn,
 .anmol-cohort-btn {
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -5905,18 +5922,21 @@ th.col-spotlight {
 
 /* Gestational Age & Cohort Segmented Toggle Buttons Neo-Tactile */
 .delivery-ga-btn:hover,
+.delivery-metric-btn:hover,
 .anmol-cohort-btn:hover {
     transform: translateY(-1px);
     color: #0f172a;
 }
 
 .delivery-ga-btn:active,
+.delivery-metric-btn:active,
 .anmol-cohort-btn:active {
     transform: translateY(1.5px) scale(0.96) !important;
     box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.18) !important;
 }
 
-.delivery-ga-btn.active {
+.delivery-ga-btn.active,
+.delivery-metric-btn.active {
     box-shadow: 0 2px 10px rgba(2, 132, 199, 0.24), 0 0 0 1.5px rgba(2, 132, 199, 0.45) !important;
 }
 
