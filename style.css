@@ -6122,6 +6122,124 @@ th.col-spotlight {
     grid-template-columns: repeat(4, 1fr);
 }
 
+.anc-due-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    padding: 0.18rem 0.25rem 0.28rem;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.anc-due-card-head:hover {
+    background: rgba(255, 255, 255, 0.72);
+}
+
+.anc-due-card-head.active-anc-head {
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: inset 0 0 0 1.5px rgba(2, 132, 199, 0.45);
+}
+
+.anc-due-total-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem;
+}
+
+.anc-due-total-row .trimester-value {
+    font-size: 1.18rem;
+    line-height: 1.1;
+}
+
+.anc-due-split-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+    margin-top: 0.25rem;
+}
+
+.anc-due-split-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.12rem;
+    padding: 0.34rem 0.45rem;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.anc-due-split-btn.split-eligible {
+    background: linear-gradient(135deg, rgba(236, 253, 245, 0.92) 0%, rgba(224, 242, 254, 0.88) 100%);
+    border-color: rgba(16, 185, 129, 0.42);
+    color: #065f46;
+}
+
+.anc-due-split-btn.split-locked {
+    background: linear-gradient(135deg, rgba(255, 251, 235, 0.88) 0%, rgba(241, 245, 249, 0.88) 100%);
+    border-color: rgba(217, 119, 6, 0.32);
+    color: #475569;
+}
+
+.anc-due-split-btn.split-disabled {
+    cursor: default;
+    opacity: 0.68;
+}
+
+.anc-due-split-btn:not(.split-disabled):hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+
+.anc-due-split-btn.active-anc-split {
+    background: #ffffff !important;
+    border-color: #0284c7 !important;
+    box-shadow: 0 0 0 2.5px rgba(2, 132, 199, 0.34), 0 6px 16px rgba(2, 132, 199, 0.18) !important;
+    color: #0f172a !important;
+}
+
+.anc-due-split-label {
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.1px;
+    color: inherit;
+}
+
+.anc-due-split-count {
+    font-size: 0.92rem;
+    font-weight: 800;
+    line-height: 1.1;
+    color: #0f172a;
+}
+
+.anc-due-split-btn.split-eligible .anc-due-split-count {
+    color: #047857;
+}
+
+.anc-due-split-btn.split-locked .anc-due-split-count {
+    color: #92400e;
+}
+
+.anc-due-split-btn.split-disabled .anc-due-split-count {
+    color: #64748b;
+}
+
+.anc-due-split-btn.active-anc-split .anc-due-split-count {
+    color: #0284c7;
+}
+
 /* Mobile View Customizations (<= 768px) */
 @media (max-width: 768px) {
     /* Hide Sankalp section on mobile */
@@ -6130,33 +6248,48 @@ th.col-spotlight {
         display: none !important;
     }
 
-    /* Arrange all 4 ANC Due Status cards side by side in a single row */
+    /* Arrange all 4 ANC Due Status cards cleanly in a 2x2 grid on mobile for split buttons */
     .anc-due-kpi-grid {
-        grid-template-columns: repeat(4, 1fr) !important;
-        gap: 0.3rem !important;
+        grid-template-columns: repeat(2, 1fr) !important;
+        gap: 0.4rem !important;
     }
     .anc-due-kpi-grid .trimester-kpi-card {
-        padding: 0.4rem 0.28rem !important;
+        padding: 0.42rem 0.38rem !important;
         min-width: 0 !important;
     }
     .anc-due-kpi-grid .trimester-title-row {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0.15rem;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.2rem;
     }
     .anc-due-kpi-grid .trimester-title {
-        font-size: 0.62rem !important;
+        font-size: 0.68rem !important;
         line-height: 1.15;
     }
     .anc-due-kpi-grid .trimester-weeks-badge {
-        font-size: 0.52rem !important;
-        padding: 0.08rem 0.25rem !important;
+        font-size: 0.54rem !important;
+        padding: 0.08rem 0.28rem !important;
     }
     .anc-due-kpi-grid .trimester-stat-label {
-        font-size: 0.54rem !important;
+        font-size: 0.56rem !important;
     }
     .anc-due-kpi-grid .trimester-value {
-        font-size: 0.92rem !important;
+        font-size: 0.96rem !important;
+    }
+    .anc-due-split-row {
+        gap: 0.25rem;
+        margin-top: 0.2rem;
+    }
+    .anc-due-split-btn {
+        padding: 0.26rem 0.3rem;
+        border-radius: 7px;
+    }
+    .anc-due-split-label {
+        font-size: 0.54rem;
+    }
+    .anc-due-split-count {
+        font-size: 0.8rem;
     }
 }
 

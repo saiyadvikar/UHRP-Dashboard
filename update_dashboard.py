@@ -542,14 +542,16 @@ def load_delivery_linelist(del_dir=None):
 
                         # Track Type of Delivery (Column AB)
                         raw_dtype = str(r[del_type_idx] or '').strip() if del_type_idx < len(r) else ''
-                        if not raw_dtype or raw_dtype.lower() in ('none', 'nan', '-', ''):
+                        dt_code = normalize_delivery_type_code(raw_dtype)
+                        dt_label_map = {
+                            'C': 'Caesarean (LSCS)',
+                            'V': 'Vaginal Delivery',
+                            'A': 'Assisted Delivery',
+                        }
+                        if dt_code in dt_label_map:
+                            dtype_clean = dt_label_map[dt_code]
+                        elif not raw_dtype or raw_dtype.lower() in ('none', 'nan', '-', ''):
                             dtype_clean = 'Unknown'
-                        elif 'caesarean' in raw_dtype.lower() or 'cesarean' in raw_dtype.lower() or 'lscs' in raw_dtype.lower():
-                            dtype_clean = 'Caesarean (LSCS)'
-                        elif 'vaginal' in raw_dtype.lower() or 'normal' in raw_dtype.lower():
-                            dtype_clean = 'Vaginal Delivery'
-                        elif 'assisted' in raw_dtype.lower() or 'forceps' in raw_dtype.lower() or 'vacuum' in raw_dtype.lower():
-                            dtype_clean = 'Assisted Delivery'
                         else:
                             dtype_clean = raw_dtype.title()
 
@@ -698,6 +700,26 @@ def map_delivery_place(row, home_district=''):
     if any(w in fac_type for w in ['primary health', 'phc', 'sub centre', 'health post', 'urban']): return 'PHC'
     if 'hospital' in place: return 'Public Facility'
     return 'Other'
+
+def normalize_delivery_type_code(raw_dtype):
+    """Normalize raw delivery type string to compact 1-char code ('V', 'C', 'A') or None."""
+    if raw_dtype is None:
+        return None
+    try:
+        if pd.isna(raw_dtype):
+            return None
+    except Exception:
+        pass
+    s = str(raw_dtype).strip().lower()
+    if not s or s in ('nan', 'none', 'nat', '-', 'unknown'):
+        return None
+    if 'caesarean' in s or 'cesarean' in s or 'lscs' in s:
+        return 'C'
+    if 'vaginal' in s or 'normal' in s:
+        return 'V'
+    if 'assisted' in s or 'forceps' in s or 'vacuum' in s:
+        return 'A'
+    return None
 
 def clean_ogtt_facility(raw_fac):
     """Clean OGTT test facility name, returning None if empty, '-', or 'No Facility Found'."""
@@ -1269,6 +1291,7 @@ def main(push_updates=True):
     print("\n[5/5] Processing HRP patient records with delivery and LR admission Hb...")
     bt_date_col = next((c for c in df_risk.columns if str(c).strip().lower() == 'blood transfusion date'), None)
     fcm_date_col = next((c for c in df_risk.columns if str(c).strip().lower() == 'inj fcm date'), None)
+    hrp_del_type_col = next((c for c in df_risk.columns if str(c).strip().lower() == 'type of delivery'), None)
     patients_list = []
     for _, row in df_risk.iterrows():
         mpid_key = row['MP_ID_clean']
@@ -1492,6 +1515,7 @@ def main(push_updates=True):
         is_hrp_abortion = raw_ab.lower() in ('spontaneous', 'induced')
 
         # Delivery Information: Delivery Line List takes primary precedence ONLY if matched for this pregnancy
+        dt_code = None
         if is_hrp_abortion:
             is_del_final = 2 # 2 = Abortion
             deliv_place_display = f"Abortion ({raw_ab}{f' - {raw_ab_p}' if raw_ab_p else ''})"
@@ -1503,6 +1527,9 @@ def main(push_updates=True):
             f_type = del_info.get('fac_type', '')
             f_name = del_info.get('fac_name', '')
             final_del_date = del_info.get('del_date', '-')
+            dt_code = normalize_delivery_type_code(del_info.get('del_type')) or (
+                normalize_delivery_type_code(row.get(hrp_del_type_col)) if hrp_del_type_col else None
+            )
 
             if f_name and f_name.lower() not in ('nan', 'none', '-'):
                 deliv_place_display = f_name.title()
@@ -1534,6 +1561,7 @@ def main(push_updates=True):
             if has_delivery:
                 is_del_final = 1
                 final_del_date = del_date if valid_raw_del else '-'
+                dt_code = normalize_delivery_type_code(row.get(hrp_del_type_col)) if hrp_del_type_col else None
                 if bh_fac and bh_fac.lower() not in ('nan', 'none', '-'):
                     deliv_place_display = bh_fac.title()
                 elif bg_type and bg_type.lower() not in ('nan', 'none', '-'):
@@ -1616,6 +1644,8 @@ def main(push_updates=True):
         for og_k in ('og1', 'og2', 'og1_dt', 'og1_fac', 'og2_dt', 'og2_fac'):
             if og_info.get(og_k) is not None:
                 p_dict[og_k] = og_info[og_k]
+        if is_del_final == 1 and dt_code in ('V', 'C', 'A'):
+            p_dict['dt'] = dt_code
 
         patients_list.append(p_dict)
 
@@ -1649,6 +1679,9 @@ def main(push_updates=True):
             if del_info.get('mat_death'):
                 if not r.get('mat') or r.get('mat') == 'No':
                     r['mat'] = 'Yes'
+            dt_code = normalize_delivery_type_code(del_info.get('del_type'))
+            if dt_code in ('V', 'C', 'A'):
+                r['dt'] = dt_code
 
         if mpid in hrp_patient_map:
             hp = hrp_patient_map[mpid]
@@ -1706,17 +1739,21 @@ def main(push_updates=True):
                 r['is_abortion'] = 1
                 r['d'] = hp.get('d', 'Abortion')
                 r['del_cat'] = 'Abortion'
+                r.pop('dt', None)
             elif hp.get('del') == 1 and not r.get('is_abortion'):
                 r['del'] = 1
                 r['d'] = hp.get('d', 'Facility')
                 r['del_cat'] = hp.get('del_cat', 'Facility')
                 if hp.get('del_date') and hp.get('del_date') != '-':
                     r['del_date'] = hp['del_date']
+                if not r.get('dt') and hp.get('dt') in ('V', 'C', 'A'):
+                    r['dt'] = hp['dt']
             elif hp.get('del') == 0 and not r.get('is_abortion') and r.get('del') != 1:
                 r['del'] = 0
                 r['d'] = 'Pregnant'
                 r['del_cat'] = 'Not Delivered'
                 r['del_date'] = '-'
+                r.pop('dt', None)
             if hp.get('phc') and hp.get('phc') != 'Unknown':
                 r['phc'] = hp['phc']
             if hp.get('anm_n') and not r.get('anm_n'): r['anm_n'] = hp['anm_n']
@@ -1755,9 +1792,10 @@ def main(push_updates=True):
                 phc_str = mapped_phc if mapped_phc else 'Unknown'
 
                 anm_n_d, anm_p_d, cho_n_d, cho_p_d = get_hr_contacts(b_str, sub_str, v_str, anm_map, cho_map, village_to_loc_map)
+                md_dt = normalize_delivery_type_code(d_info.get('del_type'))
 
                 if mpid not in anc_mpids_set:
-                    anc_records.append({
+                    mat_anc_dict = {
                         'id': mpid,
                         'n': d_info.get('n', 'N/A'),
                         'h': d_info.get('h', 'N/A'),
@@ -1792,11 +1830,14 @@ def main(push_updates=True):
                         'anm_p': anm_p_d,
                         'cho_n': cho_n_d,
                         'cho_p': cho_p_d
-                    })
+                    }
+                    if md_dt in ('V', 'C', 'A'):
+                        mat_anc_dict['dt'] = md_dt
+                    anc_records.append(mat_anc_dict)
                     anc_mpids_set.add(mpid)
 
                 if mpid not in patients_mpids_set:
-                    patients_list.append({
+                    mat_p_dict = {
                         'y': get_fiscal_year(d_info.get('del_date')),
                         'b': b_str,
                         'phc': phc_str,
@@ -1835,7 +1876,10 @@ def main(push_updates=True):
                         'anm_p': anm_p_d,
                         'cho_n': cho_n_d,
                         'cho_p': cho_p_d
-                    })
+                    }
+                    if md_dt in ('V', 'C', 'A'):
+                        mat_p_dict['dt'] = md_dt
+                    patients_list.append(mat_p_dict)
                     patients_mpids_set.add(mpid)
 
     # Ensure any GDM positive mother identified in ANC screening is tracked in patients_list
@@ -1881,6 +1925,8 @@ def main(push_updates=True):
             }
             for og_k in ('og1', 'og2', 'og1_dt', 'og1_fac', 'og2_dt', 'og2_fac'):
                 if r.get(og_k) is not None: gdm_dict[og_k] = r[og_k]
+            if r.get('del') == 1 and r.get('dt') in ('V', 'C', 'A'):
+                gdm_dict['dt'] = r['dt']
             patients_list.append(gdm_dict)
             patients_mpids_set.add(r['id'])
 

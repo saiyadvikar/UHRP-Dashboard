@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Ultra High Risk Pregnancy (UHRP) Care Dashboard</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261223-v17-deliv-24m">
+    <link rel="stylesheet" href="style.css?v=20261224-v18-fru-anc-split">
     <style>
         /* Instant 0ms Critical Startup Loader Styling */
         .uhrp-app-loader {
@@ -418,15 +418,15 @@
                         <div id="chart-late-delivery" class="chart-container" style="min-height: 330px;"></div>
                     </div>
 
-                    <!-- 3. Delivery Place 24-Month Trendline Chart (with Gestational Age & Metric Toggles) -->
+                    <!-- 3. FRU & Delivery Place Mobilization (YoY Side-by-Side Stacked Horizontal Bar) -->
                     <div class="chart-card-modern chart-card-fullwidth">
                         <div class="chart-header" style="flex-wrap: wrap; gap: 0.75rem;">
                             <div>
-                                <h3 id="chart-delivery-title">🏥 Delivery Place 24-Month Trend</h3>
-                                <span class="chart-badge" id="chart-delivery-badge">Monthly Share by Delivery Place (Apr 2025 – Mar 2027)</span>
+                                <h3 id="chart-delivery-title">🏥 FRU &amp; Delivery Place Mobilization (YoY Comparison)</h3>
+                                <span class="chart-badge" id="chart-delivery-badge">FRU / Medical College / Private vs PHC / Home Share by Geography</span>
                             </div>
 
-                            <!-- Gestational Weeks & Metric Toggles -->
+                            <!-- Gestational Weeks, Metric Toggles & SVG Export -->
                             <div class="delivery-controls-bar">
                                 <div class="delivery-ga-toggle-group" id="delivery-ga-toggle-group">
                                     <span class="delivery-ga-toggle-label">⏳ Gestational Age:</span>
@@ -440,11 +440,33 @@
                                     <button type="button" class="delivery-metric-btn" data-metric="count" id="btn-metric-count">Count</button>
                                 </div>
 
-                                <button type="button" class="btn-download-svg" data-target="chart-delivery-place" data-filename="Delivery_Place_24M_Trend" title="Download chart as SVG">📥 SVG</button>
+                                <div style="display: flex; gap: 0.45rem; align-items: center;">
+                                    <button type="button" class="btn-download-svg" data-target="chart-delivery-2025-26" data-filename="FRU_Delivery_Place_2025-26" title="Download 2025-26 chart as SVG">📥 2025-26 SVG</button>
+                                    <button type="button" class="btn-download-svg" data-target="chart-delivery-2026-27" data-filename="FRU_Delivery_Place_2026-27" title="Download 2026-27 chart as SVG">📥 2026-27 SVG</button>
+                                </div>
                             </div>
                         </div>
 
-                        <div id="chart-delivery-place" class="chart-container" style="min-height: 360px;"></div>
+                        <!-- Side-by-Side Financial Year Stacked Horizontal Bar Charts -->
+                        <div class="delivery-charts-grid">
+                            <!-- 2025-26 (Previous FY) Pane -->
+                            <div class="delivery-chart-pane">
+                                <div class="delivery-pane-header">
+                                    <h4 class="delivery-pane-title">2025-26 (Previous FY)</h4>
+                                    <span class="delivery-pane-badge" id="badge-delivery-2025-26">0 Deliveries</span>
+                                </div>
+                                <div id="chart-delivery-2025-26" class="chart-container" style="min-height: 350px;"></div>
+                            </div>
+
+                            <!-- 2026-27 (Current FY) Pane -->
+                            <div class="delivery-chart-pane">
+                                <div class="delivery-pane-header">
+                                    <h4 class="delivery-pane-title">2026-27 (Current FY)</h4>
+                                    <span class="delivery-pane-badge" id="badge-delivery-2026-27">0 Deliveries</span>
+                                </div>
+                                <div id="chart-delivery-2026-27" class="chart-container" style="min-height: 350px;"></div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- 4. Type of Delivery Pie Charts (Side-by-Side YoY Comparison from Delivery Line List Column AB) -->
@@ -1124,7 +1146,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
-    <script src="data.js?v=20261223-v17-deliv-24m"></script>
-    <script src="app.js?v=20261223-v17-deliv-24m"></script>
+    <script src="data.js?v=20261224-v18-fru-anc-split"></script>
+    <script src="app.js?v=20261224-v18-fru-anc-split"></script>
 </body>
 </html>

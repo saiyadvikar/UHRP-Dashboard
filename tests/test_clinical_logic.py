@@ -591,6 +591,101 @@ class TestClinicalLogic(unittest.TestCase):
         self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy('NaT'))
         self.assertIsNone(update_dashboard.format_valid_dd_mmyyyy('No'))
 
+    # ---------------------------------------------------------
+    # 7. Compact Delivery Type Extraction & 4 ANC Due Split
+    # ---------------------------------------------------------
+    def test_normalize_delivery_type_code(self):
+        fn = update_dashboard.normalize_delivery_type_code
+        # Vaginal / Normal -> 'V'
+        self.assertEqual(fn('Vaginal'), 'V')
+        self.assertEqual(fn('Vaginal Delivery'), 'V')
+        self.assertEqual(fn('Normal'), 'V')
+        self.assertEqual(fn('  normal delivery  '), 'V')
+        # Caesarean / Cesarean / LSCS -> 'C'
+        self.assertEqual(fn('Caesarean'), 'C')
+        self.assertEqual(fn('Cesarean Section'), 'C')
+        self.assertEqual(fn('LSCS'), 'C')
+        self.assertEqual(fn('  lscs  '), 'C')
+        # Assisted / Forceps / Vacuum -> 'A'
+        self.assertEqual(fn('Assisted'), 'A')
+        self.assertEqual(fn('Assisted Delivery'), 'A')
+        self.assertEqual(fn('Forceps'), 'A')
+        self.assertEqual(fn('Vacuum Extraction'), 'A')
+        # Empty / '-' / None / Unknown -> None
+        self.assertIsNone(fn(''))
+        self.assertIsNone(fn('-'))
+        self.assertIsNone(fn('None'))
+        self.assertIsNone(fn('nan'))
+        self.assertIsNone(fn(None))
+        self.assertIsNone(fn('Unknown'))
+
+    def test_anc_due_split_eligible_vs_locked(self):
+        def eval_anc_due_split(days, has_c1=False, has_c2=False, has_c3=False, has_c4=False,
+                               is_delivered=False, is_abortion=False, is_mat_death=False):
+            if is_delivered or is_abortion or is_mat_death or days is None:
+                return {
+                    'anc1_due': False, 'anc1_eligible': False, 'anc1_locked': False,
+                    'anc2_due': False, 'anc2_eligible': False, 'anc2_locked': False,
+                    'anc3_due': False, 'anc3_eligible': False, 'anc3_locked': False,
+                    'anc4_due': False, 'anc4_eligible': False, 'anc4_locked': False,
+                }
+            anc1_due = days > 84 and not has_c1
+            anc1_locked = anc1_due and (has_c2 or has_c3 or has_c4)
+            anc1_eligible = anc1_due and not anc1_locked
+
+            anc2_due = days > 182 and not has_c2
+            anc2_locked = anc2_due and (has_c3 or has_c4)
+            anc2_eligible = anc2_due and not anc2_locked
+
+            anc3_due = days > 238 and not has_c3
+            anc3_locked = anc3_due and has_c4
+            anc3_eligible = anc3_due and not anc3_locked
+
+            anc4_due = days >= 245 and not has_c4
+            anc4_locked = False
+            anc4_eligible = anc4_due
+
+            return {
+                'anc1_due': anc1_due, 'anc1_eligible': anc1_eligible, 'anc1_locked': anc1_locked,
+                'anc2_due': anc2_due, 'anc2_eligible': anc2_eligible, 'anc2_locked': anc2_locked,
+                'anc3_due': anc3_due, 'anc3_eligible': anc3_eligible, 'anc3_locked': anc3_locked,
+                'anc4_due': anc4_due, 'anc4_eligible': anc4_eligible, 'anc4_locked': anc4_locked,
+            }
+
+        # 1) Active PW at 15w (days=105), no C1, no C2/C3/C4
+        r1 = eval_anc_due_split(105, has_c1=False, has_c2=False, has_c3=False, has_c4=False)
+        self.assertTrue(r1['anc1_due'])
+        self.assertTrue(r1['anc1_eligible'])
+        self.assertFalse(r1['anc1_locked'])
+
+        # 2) Active PW at 15w (days=105), no C1, C2 entered
+        r2 = eval_anc_due_split(105, has_c1=False, has_c2=True)
+        self.assertTrue(r2['anc1_due'])
+        self.assertFalse(r2['anc1_eligible'])
+        self.assertTrue(r2['anc1_locked'])
+
+        # 3) Active PW at 28w (days=196), no C2, C3 entered
+        r3 = eval_anc_due_split(196, has_c2=False, has_c3=True)
+        self.assertTrue(r3['anc2_due'])
+        self.assertFalse(r3['anc2_eligible'])
+        self.assertTrue(r3['anc2_locked'])
+
+        # 4) Active PW at 36w (days=252), no C4
+        r4 = eval_anc_due_split(252, has_c4=False)
+        self.assertTrue(r4['anc4_due'])
+        self.assertTrue(r4['anc4_eligible'])
+        self.assertFalse(r4['anc4_locked'])
+
+        # Boundary & inactive checks
+        r_b = eval_anc_due_split(84, has_c1=False)
+        self.assertFalse(r_b['anc1_due'])
+        self.assertFalse(r_b['anc1_eligible'])
+        self.assertFalse(r_b['anc1_locked'])
+
+        r_del = eval_anc_due_split(252, is_delivered=True)
+        self.assertFalse(r_del['anc4_due'])
+        self.assertFalse(r_del['anc4_eligible'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -38,7 +38,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Chart Instances for Section 2 (Charts View)
     let monthlyTrendChartInstance = null;
-    let deliveryPlaceChartInstance = null;
+    let deliveryChart2025Instance = null;
+    let deliveryChart2026Instance = null;
     let deliveryTypeChart2025Instance = null;
     let deliveryTypeChart2026Instance = null;
     let currentDeliveryGaFilter = 'all'; // 'all', 'preterm', 'lateterm'
@@ -1222,13 +1223,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 `;
             } else if (['sa', 'ma', 'pi', 'gd'].includes(currentTab)) {
-                // 3. Clinical Management Tabs (sa, ma, pi, gd): Total Registered, Management Pending, Missed 2+ ANC, Not Seen by MO (4 cards)
+                // 3. Clinical Management Tabs (sa, ma, pi, gd): Total Registered, Management Pending, (Delivery Overdue on gd), Missed 2+ ANC, Not Seen by MO
                 let pendingMgmtCount = 0;
                 tabPatients.forEach(p => {
                     if (!isManagementDone(p, currentTab)) {
                         pendingMgmtCount++;
                     }
                 });
+
+                const overdueCardHtml = currentTab === 'gd' ? `
+                        <div class="kpi-card clickable overdue-kpi ${kpiFilter === 'overdue' ? 'active-kpi-filter' : ''}" data-kpi="overdue" title="Click to filter mothers whose EDD has passed but delivery is not recorded">
+                            <span class="kpi-title">⏳ Delivery Overdue</span>
+                            <span class="kpi-value">${overdueCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Past EDD • Del Pending</span>
+                        </div>` : '';
 
                 kpiContainer.style.display = 'block';
                 kpiContainer.innerHTML = `
@@ -1243,7 +1251,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="kpi-title">⚠️ Management Pending</span>
                             <span class="kpi-value">${pendingMgmtCount.toLocaleString()}</span>
                             <span class="kpi-subtext">Rx / Meds Needed</span>
-                        </div>
+                        </div>${overdueCardHtml}
                         <div class="kpi-card clickable missed-anc-kpi ${kpiFilter === 'missed_anc' ? 'active-kpi-filter' : ''}" data-kpi="missed_anc" title="Click to filter mothers who missed 2+ consecutive ANC visits">
                             <span class="kpi-title">⚠️ Missed 2+ ANC</span>
                             <span class="kpi-value">${missedAncCount.toLocaleString()}</span>
@@ -1524,6 +1532,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 `;
             } else if (currentTab === 'gd') {
+                let overdueCount = 0;
+                tabPatients.forEach(p => {
+                    if (isEddOverdue(p)) overdueCount++;
+                });
+
                 kpiContainer.style.display = 'block';
                 kpiContainer.innerHTML = `
                     ${activeKpiInfo}
@@ -1532,6 +1545,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="kpi-title">Total GDM Cases</span>
                             <span class="kpi-value">${tabPatients.length.toLocaleString()}</span>
                             <span class="kpi-subtext">Gestational Diabetes</span>
+                        </div>
+                        <div class="kpi-card clickable overdue-kpi ${kpiFilter === 'overdue' ? 'active-kpi-filter' : ''}" data-kpi="overdue" title="Click to filter mothers whose EDD has passed but delivery is not recorded">
+                            <span class="kpi-title">⏳ Delivery Overdue</span>
+                            <span class="kpi-value">${overdueCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Past EDD • Del Pending</span>
                         </div>
                         <div class="kpi-card clickable missed-anc ${kpiFilter === 'missed_anc' ? 'active-kpi-filter' : ''}" data-kpi="missed_anc" title="Missed 2+ consecutive ANC visits or no visit in last 70 days">
                             <span class="kpi-title">⚠️ Missed 2+ ANC Visits</span>
@@ -1546,6 +1564,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 `;
             } else if (currentTab === 'ls') {
+                let overdueCount = 0;
+                tabPatients.forEach(p => {
+                    if (isEddOverdue(p)) overdueCount++;
+                });
+
                 kpiContainer.style.display = 'block';
                 kpiContainer.innerHTML = `
                     ${activeKpiInfo}
@@ -1554,6 +1577,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="kpi-title">Total Previous LSCS</span>
                             <span class="kpi-value">${tabPatients.length.toLocaleString()}</span>
                             <span class="kpi-subtext">Previous C-Section</span>
+                        </div>
+                        <div class="kpi-card clickable overdue-kpi ${kpiFilter === 'overdue' ? 'active-kpi-filter' : ''}" data-kpi="overdue" title="Click to filter mothers whose EDD has passed but delivery is not recorded">
+                            <span class="kpi-title">⏳ Delivery Overdue</span>
+                            <span class="kpi-value">${overdueCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Past EDD • Del Pending</span>
                         </div>
                         <div class="kpi-card clickable missed-anc ${kpiFilter === 'missed_anc' ? 'active-kpi-filter' : ''}" data-kpi="missed_anc" title="Missed 2+ consecutive ANC visits or no visit in last 70 days">
                             <span class="kpi-title">⚠️ Missed 2+ ANC Visits</span>
@@ -1680,6 +1708,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                 `;
             } else {
+                let overdueCount = 0;
+                tabPatients.forEach(p => {
+                    if (isEddOverdue(p)) overdueCount++;
+                });
+
                 kpiContainer.style.display = 'block';
                 kpiContainer.innerHTML = `
                     ${activeKpiInfo}
@@ -1688,6 +1721,11 @@ document.addEventListener('DOMContentLoaded', () => {
                             <span class="kpi-title">Total ${TAB_NAMES[currentTab]}</span>
                             <span class="kpi-value">${tabPatients.length.toLocaleString()}</span>
                             <span class="kpi-subtext">Registered cases</span>
+                        </div>
+                        <div class="kpi-card clickable overdue-kpi ${kpiFilter === 'overdue' ? 'active-kpi-filter' : ''}" data-kpi="overdue" title="Click to filter mothers whose EDD has passed but delivery is not recorded">
+                            <span class="kpi-title">⏳ Delivery Overdue</span>
+                            <span class="kpi-value">${overdueCount.toLocaleString()}</span>
+                            <span class="kpi-subtext">Past EDD • Del Pending</span>
                         </div>
                         <div class="kpi-card clickable missed-anc ${kpiFilter === 'missed_anc' ? 'active-kpi-filter' : ''}" data-kpi="missed_anc">
                             <span class="kpi-title">⚠️ Missed 2+ ANC Visits</span>
@@ -1843,16 +1881,64 @@ document.addEventListener('DOMContentLoaded', () => {
         'Other Facility': '#64748b'
     };
 
-    // Render Delivery Place 24-Month Trendline Chart (Apr 2025 – Mar 2027)
+    const FRU_DELIVERY_TIERS = [
+        { name: 'Medical College', color: '#2563eb', isFru: true },
+        { name: 'DH / CH (FRU)', color: '#10b981', isFru: true },
+        { name: 'CHC', color: '#00b4d8', isFru: true },
+        { name: 'Private Hospitals', color: '#7928ca', isFru: true },
+        { name: 'PHC / Other Public', color: '#f59e0b', isFru: false },
+        { name: 'Home / Transit', color: '#ff2a6d', isFru: false }
+    ];
+
+    function mapDeliveryCatToFruTier(rawCat, facilityName) {
+        let cat = rawCat;
+        if (!cat || cat === 'Public Facility' || cat === 'Facility') {
+            cat = categorizeDeliveryName(facilityName);
+        }
+        if (cat === 'Medical College') return 'Medical College';
+        if (cat === 'DH' || cat === 'CH') return 'DH / CH (FRU)';
+        if (cat === 'CHC') return 'CHC';
+        if (cat === 'Private hospitals') return 'Private Hospitals';
+        if (cat === 'Home' || cat === 'in transit') return 'Home / Transit';
+        return 'PHC / Other Public';
+    }
+
+    function getDeliveryRecordFiscalYear(p) {
+        const dDel = parseDate(p.del_date);
+        if (dDel) {
+            const yr = dDel.getUTCFullYear();
+            const m = dDel.getUTCMonth() + 1;
+            return m >= 4
+                ? `${yr}-${String(yr + 1).slice(-2)}`
+                : `${yr - 1}-${String(yr).slice(-2)}`;
+        }
+        return p.y || null;
+    }
+
+    function matchesAnalyticsCohort(p, activeKey, isAncTab) {
+        if (isAncTab) return true;
+        if (activeKey === 'all') {
+            return (p.uhrp === 1 || p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.tw === 1 || p.bh === 1);
+        }
+        return p[activeKey] === 1;
+    }
+
+    // Render Side-by-Side YoY Stacked Horizontal Bar Charts for FRU / Medical College / Private Mobilization
     function renderDeliveryPlaceChart(tabKeyOrPatients, toolbarConfig) {
-        if (deliveryPlaceChartInstance) {
-            deliveryPlaceChartInstance.destroy();
-            deliveryPlaceChartInstance = null;
+        if (deliveryChart2025Instance) {
+            deliveryChart2025Instance.destroy();
+            deliveryChart2025Instance = null;
+        }
+        if (deliveryChart2026Instance) {
+            deliveryChart2026Instance.destroy();
+            deliveryChart2026Instance = null;
         }
 
-        const chartEl = document.getElementById('chart-delivery-place');
-        if (!chartEl) return;
-        chartEl.innerHTML = '';
+        const el25 = document.getElementById('chart-delivery-2025-26');
+        const el26 = document.getElementById('chart-delivery-2026-27');
+        if (!el25 || !el26) return;
+        el25.innerHTML = '';
+        el26.innerHTML = '';
 
         const titleEl = document.getElementById('chart-delivery-title');
         const badgeEl = document.getElementById('chart-delivery-badge');
@@ -1873,61 +1959,28 @@ document.addEventListener('DOMContentLoaded', () => {
         const locSuffix = locParts.length > 0 ? ` (${locParts.join(' › ')})` : '';
 
         if (titleEl) {
-            titleEl.textContent = `🏥 ${tabPrefix}Delivery Place 24-Month Trend${locSuffix}`;
+            titleEl.textContent = `🏥 ${tabPrefix}FRU & Delivery Place Mobilization (YoY Comparison)${locSuffix}`;
         }
-
-        const monthKeys = [
-            '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09',
-            '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
-            '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09',
-            '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'
-        ];
-        const monthLabels = [
-            'Apr 25', 'May 25', 'Jun 25', 'Jul 25', 'Aug 25', 'Sep 25',
-            'Oct 25', 'Nov 25', 'Dec 25', 'Jan 26', 'Feb 26', 'Mar 26',
-            'Apr 26', 'May 26', 'Jun 26', 'Jul 26', 'Aug 26', 'Sep 26',
-            'Oct 26', 'Nov 26', 'Dec 26', 'Jan 27', 'Feb 27', 'Mar 27'
-        ];
-        const monthIndexMap = {};
-        monthKeys.forEach((k, idx) => { monthIndexMap[k] = idx; });
-
-        const dData = (typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {})) || {};
-
-        // Find latest month index with any delivery in district dataset so future months plot null cleanly
-        let maxMonthIdx = -1;
-        (dData.anc_patients || []).forEach(p => {
-            if (p.del !== 1) return;
-            const dDel = parseDate(p.del_date);
-            if (!dDel) return;
-            const ym = `${dDel.getUTCFullYear()}-${String(dDel.getUTCMonth() + 1).padStart(2, '0')}`;
-            const idx = monthIndexMap[ym];
-            if (idx !== undefined && idx > maxMonthIdx) {
-                maxMonthIdx = idx;
-            }
-        });
-
-        const rawPool = isAncTab ? (dData.anc_patients || []) : (dData.patients || []);
-        const monthTotals = new Array(24).fill(0);
-        const catMonthCounts = {};
-        const catTotals = {};
-        let totalDeliveries = 0;
-        let count2526 = 0;
-        let count2627 = 0;
-        let filteredMaxIdx = -1;
 
         const normBlock = blockVal !== 'All' ? normalizeLocKey(blockVal) : null;
         const normPhc = phcVal !== 'All' ? normalizeLocKey(phcVal) : null;
         const normSub = subVal !== 'All' ? normalizeLocKey(subVal) : null;
 
+        // Dynamic Y-axis geographic drill-down: Block -> PHC -> Subcenter
+        const geoLevel = (blockVal === 'All') ? 'block' : (phcVal === 'All' ? 'phc' : 'subcenter');
+
+        const dData = (typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {})) || {};
+        const rawPool = isAncTab ? (dData.anc_patients || []) : (dData.patients || []);
+
+        const fyBuckets = {
+            '2025-26': { units: {}, tierTotals: {}, total: 0, fruTotal: 0 },
+            '2026-27': { units: {}, tierTotals: {}, total: 0, fruTotal: 0 }
+        };
+        const fruTierSet = new Set(FRU_DELIVERY_TIERS.filter(t => t.isFru).map(t => t.name));
+
         rawPool.forEach(p => {
             if (p.del !== 1) return;
-
-            if (activeKey === 'all') {
-                const isUhrp = (p.uhrp === 1 || p.sa === 1 || p.pi === 1 || p.gd === 1 || p.ls === 1 || p.sc === 1 || p.tp === 1 || p.tw === 1 || p.bh === 1);
-                if (!isUhrp) return;
-            } else if (!isAncTab) {
-                if (p[activeKey] !== 1) return;
-            }
+            if (!matchesAnalyticsCohort(p, activeKey, isAncTab)) return;
 
             if (normBlock && normalizeLocKey(p.b) !== normBlock) return;
             if (normPhc && normalizeLocKey(p.phc) !== normPhc) return;
@@ -1941,148 +1994,184 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (ga === null || ga <= 42) return;
             }
 
-            const dDel = parseDate(p.del_date);
-            if (!dDel) return;
-            const ym = `${dDel.getUTCFullYear()}-${String(dDel.getUTCMonth() + 1).padStart(2, '0')}`;
-            const mIdx = monthIndexMap[ym];
-            if (mIdx === undefined) return;
+            const fy = getDeliveryRecordFiscalYear(p);
+            if (!fyBuckets[fy]) return;
 
-            let cat = p.del_cat;
-            if (!cat || cat === 'Public Facility' || cat === 'Facility') {
-                cat = categorizeDeliveryName(p.d);
+            let rawUnit = 'Unknown';
+            if (geoLevel === 'block') {
+                rawUnit = cleanLocDisplay(p.b) || 'Unknown';
+            } else if (geoLevel === 'phc') {
+                rawUnit = cleanPhcName(cleanLocDisplay(p.phc)) || 'Unknown';
+            } else {
+                rawUnit = cleanLocDisplay(p.sub) || 'Unknown';
             }
+            const unitKey = normalizeLocKey(rawUnit) || 'unknown';
+            const tierName = mapDeliveryCatToFruTier(p.del_cat, p.d);
 
-            if (!catMonthCounts[cat]) {
-                catMonthCounts[cat] = new Array(24).fill(0);
+            const bucket = fyBuckets[fy];
+            if (!bucket.units[unitKey]) {
+                bucket.units[unitKey] = { label: rawUnit, counts: {}, total: 0, fruTotal: 0 };
             }
-            catMonthCounts[cat][mIdx] += 1;
-            catTotals[cat] = (catTotals[cat] || 0) + 1;
-            monthTotals[mIdx] += 1;
-            totalDeliveries += 1;
-            if (mIdx < 12) count2526 += 1;
-            else count2627 += 1;
-            if (mIdx > filteredMaxIdx) filteredMaxIdx = mIdx;
+            const unitEntry = bucket.units[unitKey];
+            unitEntry.counts[tierName] = (unitEntry.counts[tierName] || 0) + 1;
+            unitEntry.total += 1;
+            if (fruTierSet.has(tierName)) {
+                unitEntry.fruTotal += 1;
+                bucket.fruTotal += 1;
+            }
+            bucket.tierTotals[tierName] = (bucket.tierTotals[tierName] || 0) + 1;
+            bucket.total += 1;
         });
 
         const isPct = (currentDeliveryMetric !== 'count');
         let gaLabel = 'All Deliveries';
         if (currentDeliveryGaFilter === 'preterm') gaLabel = 'Pre-term (<34 Weeks)';
         else if (currentDeliveryGaFilter === 'lateterm') gaLabel = 'Late Term (>42 Weeks)';
-        const metricLabel = isPct ? '% Share' : 'Count';
+
+        const fruPct25 = fyBuckets['2025-26'].total > 0
+            ? ((fyBuckets['2025-26'].fruTotal / fyBuckets['2025-26'].total) * 100).toFixed(1)
+            : '0.0';
+        const fruPct26 = fyBuckets['2026-27'].total > 0
+            ? ((fyBuckets['2026-27'].fruTotal / fyBuckets['2026-27'].total) * 100).toFixed(1)
+            : '0.0';
 
         if (badgeEl) {
-            badgeEl.textContent = `${gaLabel} • ${metricLabel}: ${totalDeliveries.toLocaleString()} Total (25-26: ${count2526.toLocaleString()} | 26-27: ${count2627.toLocaleString()})`;
+            badgeEl.textContent = `${gaLabel} • FRU/Med.Coll/Pvt: 25-26: ${fruPct25}% | 26-27: ${fruPct26}%`;
             badgeEl.style.background = '#e0f2fe';
             badgeEl.style.color = '#0369a1';
         }
 
-        if (totalDeliveries === 0) {
-            chartEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:320px;color:#64748b;font-size:12.5px;font-weight:600;">No delivery records in Apr 2025 – Mar 2027 for this selection (0 deliveries)</div>`;
-            return;
-        }
-
-        const effectiveMaxIdx = Math.max(maxMonthIdx, filteredMaxIdx);
-        const catOrder = ['DH', 'CHC', 'PHC', 'CH', 'Medical College', 'Private hospitals', 'Home', 'in transit', 'Other Facility'];
-        const presentCats = catOrder.filter(c => (catTotals[c] || 0) > 0);
-        Object.keys(catTotals).forEach(c => {
-            if (!presentCats.includes(c) && catTotals[c] > 0) {
-                presentCats.push(c);
-            }
-        });
-
-        let maxYVal = 0;
-        const series = presentCats.map(cat => {
-            const counts = catMonthCounts[cat] || [];
-            const data = monthKeys.map((k, idx) => {
-                if (idx > effectiveMaxIdx) return null;
-                const cnt = counts[idx] || 0;
-                const tot = monthTotals[idx] || 0;
-                if (isPct) {
-                    if (tot === 0) return null;
-                    const val = parseFloat(((cnt / tot) * 100).toFixed(2));
-                    if (val > maxYVal) maxYVal = val;
-                    return val;
-                }
-                if (cnt > maxYVal) maxYVal = cnt;
-                return cnt;
-            });
-            return { name: cat, data };
-        });
-
-        const chartColors = presentCats.map(c => deliveryColorMap[c] || '#64748b');
         const effectiveToolbar = toolbarConfig || {
             show: true,
             tools: { download: true, selection: false, zoom: false, zoomin: false, zoomout: false, pan: false, reset: false }
         };
 
+        deliveryChart2025Instance = renderSingleFruDeliveryChart(
+            '2025-26',
+            el25,
+            fyBuckets['2025-26'],
+            'badge-delivery-2025-26',
+            isPct,
+            effectiveToolbar
+        );
+        deliveryChart2026Instance = renderSingleFruDeliveryChart(
+            '2026-27',
+            el26,
+            fyBuckets['2026-27'],
+            'badge-delivery-2026-27',
+            isPct,
+            effectiveToolbar
+        );
+    }
+
+    function renderSingleFruDeliveryChart(fy, containerEl, bucket, badgeId, isPct, toolbarConfig) {
+        const badgeEl = document.getElementById(badgeId);
+        const overallFruPct = bucket.total > 0 ? ((bucket.fruTotal / bucket.total) * 100).toFixed(1) : '0.0';
+        if (badgeEl) {
+            badgeEl.textContent = `${bucket.total.toLocaleString()} Deliv. • FRU/Med.Coll/Pvt: ${overallFruPct}%`;
+        }
+
+        const rows = Object.values(bucket.units)
+            .filter(u => u.total > 0)
+            .map(u => ({
+                ...u,
+                fruPct: u.total > 0 ? (u.fruTotal / u.total) * 100 : 0
+            }))
+            .sort((a, b) => {
+                if (Math.abs(b.fruPct - a.fruPct) > 0.001) return b.fruPct - a.fruPct;
+                if (b.total !== a.total) return b.total - a.total;
+                return a.label.localeCompare(b.label);
+            });
+
+        if (bucket.total === 0 || rows.length === 0) {
+            containerEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:300px;color:#94a3b8;font-size:12.5px;font-weight:600;">No delivery records for ${fy} (0 deliveries)</div>`;
+            return null;
+        }
+
+        const categories = rows.map(r => `${r.label} (${r.fruPct.toFixed(0)}%)`);
+        const activeTiers = FRU_DELIVERY_TIERS.filter(t => (bucket.tierTotals[t.name] || 0) > 0);
+        const series = activeTiers.map(t => ({
+            name: t.name,
+            data: rows.map(r => r.counts[t.name] || 0)
+        }));
+        const colors = activeTiers.map(t => t.color);
+        const chartHeight = Math.max(330, rows.length * 36 + 115);
+
         const options = {
             series: series,
             chart: {
-                type: 'line',
-                height: 360,
+                type: 'bar',
+                height: chartHeight,
+                stacked: true,
+                stackType: isPct ? '100%' : 'normal',
                 fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
-                toolbar: effectiveToolbar,
+                toolbar: toolbarConfig,
                 animations: { enabled: true, easing: 'easeinout', speed: 400 },
-                background: 'transparent',
-                zoom: { enabled: false }
+                background: 'transparent'
             },
             theme: { mode: 'light' },
-            colors: chartColors,
+            colors: colors,
+            plotOptions: {
+                bar: {
+                    horizontal: true,
+                    barHeight: '68%',
+                    borderRadius: 2
+                }
+            },
             stroke: {
-                curve: 'smooth',
-                width: 2.5
+                width: 1,
+                colors: ['#ffffff']
             },
-            markers: {
-                size: 3,
-                strokeWidth: 0,
-                hover: { size: 5 }
-            },
-            dataLabels: { enabled: false },
-            xaxis: {
-                categories: monthLabels,
-                labels: {
-                    rotate: -35,
-                    rotateAlways: false,
-                    hideOverlappingLabels: true,
-                    style: { fontSize: '11px', fontWeight: 600, colors: '#64748b' }
+            dataLabels: {
+                enabled: isPct,
+                formatter: function (val) {
+                    return val >= 9 ? `${val.toFixed(0)}%` : '';
                 },
-                axisBorder: { show: true, color: '#cbd5e1' },
-                axisTicks: { show: false }
+                style: {
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    colors: ['#ffffff']
+                }
             },
-            yaxis: {
-                min: 0,
-                ...(isPct && maxYVal > 85 ? { max: 100 } : {}),
-                forceNiceScale: true,
+            xaxis: {
+                categories: categories,
+                max: isPct ? 100 : undefined,
                 title: {
-                    text: isPct ? '% Share of Monthly Deliveries' : 'Deliveries (Count)',
-                    style: { fontSize: '11.5px', fontWeight: 700, color: '#0f172a' }
+                    text: isPct ? '% Share of Deliveries' : 'Deliveries (Count)',
+                    style: { fontSize: '11px', fontWeight: 700, color: '#0f172a' }
                 },
                 labels: {
                     formatter: function (val) {
                         if (val === null || val === undefined) return '';
-                        return isPct ? `${val.toFixed(0)}%` : Math.round(val).toLocaleString();
+                        return isPct ? `${Math.round(val)}%` : Math.round(val).toLocaleString();
                     },
-                    style: { fontSize: '11px', fontWeight: 600, colors: '#64748b' }
+                    style: { fontSize: '10.5px', fontWeight: 600, colors: '#64748b' }
+                }
+            },
+            yaxis: {
+                labels: {
+                    maxWidth: 165,
+                    style: { fontSize: '11px', fontWeight: 700, colors: '#1e293b' }
                 }
             },
             legend: {
                 position: 'bottom',
-                fontSize: '11.5px',
+                fontSize: '11px',
                 fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif',
                 labels: { colors: '#334155' },
                 markers: { radius: 12, width: 9, height: 9 },
-                itemMargin: { horizontal: 10, vertical: 4 },
-                onItemHover: { highlightDataSeries: true },
+                itemMargin: { horizontal: 8, vertical: 3 },
                 formatter: function (seriesName) {
-                    const cTot = catTotals[seriesName] || 0;
-                    const overallPct = totalDeliveries > 0 ? ((cTot / totalDeliveries) * 100).toFixed(1) : '0.0';
-                    return `${seriesName} — ${cTot.toLocaleString()} (${overallPct}%)`;
+                    const cTot = bucket.tierTotals[seriesName] || 0;
+                    const pct = bucket.total > 0 ? ((cTot / bucket.total) * 100).toFixed(1) : '0.0';
+                    return `${seriesName}: ${cTot.toLocaleString()} (${pct}%)`;
                 }
             },
             grid: {
                 borderColor: 'rgba(226, 232, 240, 0.9)',
                 strokeDashArray: 4,
-                padding: { top: 10, right: 12 }
+                xaxis: { lines: { show: true } },
+                yaxis: { lines: { show: false } }
             },
             tooltip: {
                 theme: 'light',
@@ -2091,29 +2180,26 @@ document.addEventListener('DOMContentLoaded', () => {
                 x: {
                     formatter: function (val, opts) {
                         const idx = opts?.dataPointIndex;
-                        const label = (idx !== undefined && monthLabels[idx]) ? monthLabels[idx] : val;
-                        const tot = (idx !== undefined && monthTotals[idx]) ? monthTotals[idx] : 0;
-                        return `${label} — ${tot.toLocaleString()} Total Deliveries`;
+                        const row = (idx !== undefined && rows[idx]) ? rows[idx] : null;
+                        if (!row) return val;
+                        return `${row.label} — ${row.total.toLocaleString()} Deliv. (FRU/Med.Coll/Pvt: ${row.fruPct.toFixed(1)}%)`;
                     }
                 },
                 y: {
-                    formatter: function (val, { seriesIndex, dataPointIndex, w }) {
-                        if (val === null || val === undefined) return 'No data';
-                        const catName = w.config.series[seriesIndex]?.name;
-                        const cnt = (catMonthCounts[catName] && catMonthCounts[catName][dataPointIndex]) || 0;
-                        const tot = monthTotals[dataPointIndex] || 0;
-                        const pct = tot > 0 ? ((cnt / tot) * 100).toFixed(2) : '0.00';
-                        if (isPct) {
-                            return `${pct}% (${cnt.toLocaleString()} / ${tot.toLocaleString()} deliveries)`;
-                        }
+                    formatter: function (val, { dataPointIndex }) {
+                        const row = rows[dataPointIndex];
+                        const tot = row ? row.total : 0;
+                        const cnt = val || 0;
+                        const pct = tot > 0 ? ((cnt / tot) * 100).toFixed(1) : '0.0';
                         return `${cnt.toLocaleString()} deliveries (${pct}%)`;
                     }
                 }
             }
         };
 
-        deliveryPlaceChartInstance = new ApexCharts(chartEl, options);
-        deliveryPlaceChartInstance.render();
+        const chart = new ApexCharts(containerEl, options);
+        chart.render();
+        return chart;
     }
 
     // Download any chart directly as SVG file
@@ -4002,8 +4088,12 @@ document.addEventListener('DOMContentLoaded', () => {
         lateDeliveryChartInstance.render();
     }
 
-    // 4. Type of Delivery Pie Charts (Column AB from Delivery Line List)
-    function renderDeliveryTypeCharts(toolbarConfig) {
+    // 4. Type of Delivery Pie Charts (Column AB from Delivery Line List, reactive to Risk Factor & Location)
+    function renderDeliveryTypeCharts(tabKey, toolbarConfig) {
+        if (typeof tabKey === 'object' && tabKey !== null && toolbarConfig === undefined) {
+            toolbarConfig = tabKey;
+            tabKey = currentTab;
+        }
         if (deliveryTypeChart2025Instance) {
             deliveryTypeChart2025Instance.destroy();
             deliveryTypeChart2025Instance = null;
@@ -4019,27 +4109,79 @@ document.addEventListener('DOMContentLoaded', () => {
         el25.innerHTML = '';
         el26.innerHTML = '';
 
+        const activeKey = (typeof tabKey === 'string' && tabKey) ? tabKey : (currentTab || 'anc');
+        const isAncTab = (activeKey === 'anc');
+        const tabName = TAB_NAMES[activeKey] || activeKey.toUpperCase();
+        const tabPrefix = isAncTab ? '' : `${tabName} — `;
+
         const blockVal = document.getElementById(elementIds.block)?.value || 'All';
-        const blockFilter = blockVal === 'All' ? null : blockVal.toLowerCase();
-        const blockSuffix = blockVal === 'All' ? '' : ` (${blockVal} Block)`;
+        const phcVal = document.getElementById(elementIds.phc)?.value || 'All';
+        const subVal = document.getElementById(elementIds.subcenter)?.value || 'All';
+
+        const locParts = [];
+        if (blockVal !== 'All') locParts.push(`${blockVal} Block`);
+        if (phcVal !== 'All') locParts.push(cleanPhcName(phcVal));
+        if (subVal !== 'All') locParts.push(subVal);
+        const locSuffix = locParts.length > 0 ? ` (${locParts.join(' › ')})` : '';
 
         const titleEl = document.getElementById('chart-delivery-type-title');
+        const badgeEl = document.getElementById('chart-delivery-type-badge');
         if (titleEl) {
-            titleEl.textContent = `🩺 Type of Delivery (YoY Comparison)${blockSuffix}`;
+            titleEl.textContent = `🩺 ${tabPrefix}Type of Delivery (YoY Comparison)${locSuffix}`;
         }
 
         const dData = (typeof DASHBOARD_DATA !== 'undefined' ? DASHBOARD_DATA : (window.DASHBOARD_DATA || {})) || {};
-        const typeStats = dData.delivery_type_stats || {};
+        let stats25 = {};
+        let stats26 = {};
 
-        let statsBlockKey = 'All';
-        if (typeStats && blockFilter) {
-            const availBlocks = Object.keys(typeStats['2025-26'] || typeStats['2026-27'] || {});
-            const matched = availBlocks.find(b => b.toLowerCase() === blockFilter);
-            if (matched) statsBlockKey = matched;
+        if (isAncTab && phcVal === 'All' && subVal === 'All' && dData.delivery_type_stats) {
+            const typeStats = dData.delivery_type_stats;
+            let statsBlockKey = 'All';
+            if (blockVal !== 'All') {
+                const normBlock = normalizeLocKey(blockVal);
+                const availBlocks = Object.keys(typeStats['2025-26'] || typeStats['2026-27'] || {});
+                const matched = availBlocks.find(b => normalizeLocKey(b) === normBlock);
+                if (matched) statsBlockKey = matched;
+            }
+            stats25 = (typeStats['2025-26'] && typeStats['2025-26'][statsBlockKey]) || {};
+            stats26 = (typeStats['2026-27'] && typeStats['2026-27'][statsBlockKey]) || {};
+            if (badgeEl) {
+                badgeEl.textContent = 'Vaginal vs Caesarean (LSCS) vs Assisted Deliveries';
+            }
+        } else {
+            const normBlock = blockVal !== 'All' ? normalizeLocKey(blockVal) : null;
+            const normPhc = phcVal !== 'All' ? normalizeLocKey(phcVal) : null;
+            const normSub = subVal !== 'All' ? normalizeLocKey(subVal) : null;
+            const rawPool = isAncTab ? (dData.anc_patients || []) : (dData.patients || []);
+
+            const buckets = { '2025-26': {}, '2026-27': {} };
+            const dtLabelMap = {
+                'V': 'Vaginal Delivery',
+                'C': 'Caesarean (LSCS)',
+                'A': 'Assisted Delivery'
+            };
+
+            rawPool.forEach(p => {
+                if (p.del !== 1) return;
+                if (!matchesAnalyticsCohort(p, activeKey, isAncTab)) return;
+                if (normBlock && normalizeLocKey(p.b) !== normBlock) return;
+                if (normPhc && normalizeLocKey(p.phc) !== normPhc) return;
+                if (normSub && normalizeLocKey(p.sub) !== normSub) return;
+
+                const fy = getDeliveryRecordFiscalYear(p);
+                if (!buckets[fy]) return;
+
+                const label = dtLabelMap[p.dt] || 'Unknown';
+                buckets[fy][label] = (buckets[fy][label] || 0) + 1;
+            });
+
+            stats25 = buckets['2025-26'];
+            stats26 = buckets['2026-27'];
+            if (badgeEl) {
+                const cohortDesc = isAncTab ? 'ANC Deliveries' : `${tabName} Deliveries`;
+                badgeEl.textContent = `${cohortDesc} • Vaginal vs Caesarean (LSCS) vs Assisted`;
+            }
         }
-
-        const stats25 = (typeStats['2025-26'] && typeStats['2025-26'][statsBlockKey]) || {};
-        const stats26 = (typeStats['2026-27'] && typeStats['2026-27'][statsBlockKey]) || {};
 
         const effectiveToolbar = toolbarConfig || {
             show: true,
@@ -4167,11 +4309,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // 2. Monthly Post Term Deliveries (>42 Weeks) Trend Chart (YoY Comparison)
         renderLateDeliveryTrendChart(currentTab, toolbarConfig);
 
-        // 3. Delivery Place 24-Month Trendline Chart
+        // 3. FRU & Delivery Place Mobilization (YoY Stacked Horizontal Bar)
         renderDeliveryPlaceChart(currentTab, toolbarConfig);
 
         // 4. Type of Delivery Pie Charts (YoY Comparison from Delivery Line List Column AB)
-        renderDeliveryTypeCharts(toolbarConfig);
+        renderDeliveryTypeCharts(currentTab, toolbarConfig);
 
         setupSvgDownloadButtons();
     }
@@ -4969,10 +5111,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const hasC3 = (p.c3 === 1 || gaCheck.c3 === 1);
         const hasC4 = (p.c4 === 1 || gaCheck.c4 === 1);
 
-        if (windowKey === 'anc1_due') return days > 84 && !hasC1;   // > 12w 0d
-        if (windowKey === 'anc2_due') return days > 182 && !hasC2;  // > 26w 0d
-        if (windowKey === 'anc3_due') return days > 238 && !hasC3;  // > 34w 0d
-        if (windowKey === 'anc4_due') return days >= 245 && !hasC4; // >= 35w 0d
+        if (windowKey === 'anc1_due') return days > 84 && !hasC1;
+        if (windowKey === 'anc1_eligible') return days > 84 && !hasC1 && !hasC2 && !hasC3 && !hasC4;
+        if (windowKey === 'anc1_locked') return days > 84 && !hasC1 && (hasC2 || hasC3 || hasC4);
+
+        if (windowKey === 'anc2_due') return days > 182 && !hasC2;
+        if (windowKey === 'anc2_eligible') return days > 182 && !hasC2 && !hasC3 && !hasC4;
+        if (windowKey === 'anc2_locked') return days > 182 && !hasC2 && (hasC3 || hasC4);
+
+        if (windowKey === 'anc3_due') return days > 238 && !hasC3;
+        if (windowKey === 'anc3_eligible') return days > 238 && !hasC3 && !hasC4;
+        if (windowKey === 'anc3_locked') return days > 238 && !hasC3 && hasC4;
+
+        if (windowKey === 'anc4_due') return days >= 245 && !hasC4;
+        if (windowKey === 'anc4_eligible') return days >= 245 && !hasC4;
+        if (windowKey === 'anc4_locked') return false;
         return false;
     }
 
@@ -4982,21 +5135,114 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!container) return;
 
         if (currentTab === 'anc') {
-            let due1 = 0, due2 = 0, due3 = 0, due4 = 0;
+            let due1 = 0, elig1 = 0, locked1 = 0;
+            let due2 = 0, elig2 = 0, locked2 = 0;
+            let due3 = 0, elig3 = 0, locked3 = 0;
+            let due4 = 0, elig4 = 0;
+
             tabPatients.forEach(p => {
-                if (isPatientAncWindowDue(p, 'anc1_due')) due1++;
-                if (isPatientAncWindowDue(p, 'anc2_due')) due2++;
-                if (isPatientAncWindowDue(p, 'anc3_due')) due3++;
-                if (isPatientAncWindowDue(p, 'anc4_due')) due4++;
+                if (isPatientAncWindowDue(p, 'anc1_due')) {
+                    due1++;
+                    if (isPatientAncWindowDue(p, 'anc1_eligible')) elig1++;
+                    else locked1++;
+                }
+                if (isPatientAncWindowDue(p, 'anc2_due')) {
+                    due2++;
+                    if (isPatientAncWindowDue(p, 'anc2_eligible')) elig2++;
+                    else locked2++;
+                }
+                if (isPatientAncWindowDue(p, 'anc3_due')) {
+                    due3++;
+                    if (isPatientAncWindowDue(p, 'anc3_eligible')) elig3++;
+                    else locked3++;
+                }
+                if (isPatientAncWindowDue(p, 'anc4_due')) {
+                    due4++;
+                    elig4++;
+                }
             });
 
             const ancDueLabels = {
                 anc1_due: '1st ANC due (0–12 Wks)',
+                anc1_eligible: 'Eligible for Entry: 1st ANC (0–12 Wks)',
+                anc1_locked: 'Next Visit Entered (Locked): 1st ANC (0–12 Wks)',
                 anc2_due: '2nd ANC due (13–26 Wks)',
+                anc2_eligible: 'Eligible for Entry: 2nd ANC (13–26 Wks)',
+                anc2_locked: 'Next Visit Entered (Locked): 2nd ANC (13–26 Wks)',
                 anc3_due: '3rd ANC due (27–34 Wks)',
-                anc4_due: '4th ANC due (35–Delivery)'
+                anc3_eligible: 'Eligible for Entry: 3rd ANC (27–34 Wks)',
+                anc3_locked: 'Next Visit Entered (Locked): 3rd ANC (27–34 Wks)',
+                anc4_due: '4th ANC due (35–Delivery)',
+                anc4_eligible: 'Eligible for Entry: 4th ANC (35–Delivery)',
+                anc4_locked: 'Next Visit Entered (Locked): 4th ANC (35–Delivery)'
             };
             const activeAncLabel = trimesterFilter && ancDueLabels[trimesterFilter] ? ` (Filtering for ${ancDueLabels[trimesterFilter]})` : '';
+
+            const ancCardsConfig = [
+                {
+                    num: 1, icon: '1️⃣', label: '1st ANC due', ord: '1st', weeks: '0–12 Wks',
+                    dueLabel: 'Due (&gt;12w)', cardClass: 'card-t1', extraStyle: '',
+                    due: due1, elig: elig1, locked: locked1, hasNext: true,
+                    title: 'Active pregnancies > 12 weeks GA with no 1st ANC visit (0–12 Wks)'
+                },
+                {
+                    num: 2, icon: '2️⃣', label: '2nd ANC due', ord: '2nd', weeks: '13–26 Wks',
+                    dueLabel: 'Due (&gt;26w)', cardClass: 'card-t2', extraStyle: '',
+                    due: due2, elig: elig2, locked: locked2, hasNext: true,
+                    title: 'Active pregnancies > 26 weeks GA with no 2nd ANC visit (13–26 Wks)'
+                },
+                {
+                    num: 3, icon: '3️⃣', label: '3rd ANC due', ord: '3rd', weeks: '27–34 Wks',
+                    dueLabel: 'Due (&gt;34w)', cardClass: 'card-t3', extraStyle: '',
+                    due: due3, elig: elig3, locked: locked3, hasNext: true,
+                    title: 'Active pregnancies > 34 weeks GA with no 3rd ANC visit (27–34 Wks)'
+                },
+                {
+                    num: 4, icon: '4️⃣', label: '4th ANC due', ord: '4th', weeks: '35–Deliv.',
+                    dueLabel: 'Due (≥35w)', cardClass: 'card-t3', extraStyle: 'border-left-color:#be123c;',
+                    due: due4, elig: elig4, locked: 0, hasNext: false,
+                    title: 'Active pregnancies ≥ 35 weeks GA with no 4th ANC visit (35–Delivery)'
+                }
+            ];
+
+            const cardsHtml = ancCardsConfig.map(c => {
+                const dueKey = `anc${c.num}_due`;
+                const eligKey = `anc${c.num}_eligible`;
+                const lockedKey = `anc${c.num}_locked`;
+                const isCardActive = (trimesterFilter === dueKey || trimesterFilter === eligKey || trimesterFilter === lockedKey);
+                const isHeadActive = (trimesterFilter === dueKey);
+                const lockedBlock = c.hasNext ? `
+                    <button type="button" class="anc-due-split-btn split-locked ${trimesterFilter === lockedKey ? 'active-anc-split' : ''}" data-trimester="${lockedKey}" title="Filter ${c.ord} ANC due where a later ANC visit is already entered (locked)">
+                        <span class="anc-due-split-label">Next Visit Entered</span>
+                        <span class="anc-due-split-count">${c.locked.toLocaleString()}</span>
+                    </button>` : `
+                    <div class="anc-due-split-btn split-locked split-disabled" title="4th ANC is the final gestational window">
+                        <span class="anc-due-split-label">Final Window</span>
+                        <span class="anc-due-split-count">0</span>
+                    </div>`;
+
+                return `
+                    <div class="trimester-kpi-card ${c.cardClass} ${isCardActive ? 'active-trimester-filter' : ''}" style="${c.extraStyle}" title="${c.title}">
+                        <div class="anc-due-card-head ${isHeadActive ? 'active-anc-head' : ''}" data-trimester="${dueKey}">
+                            <div class="trimester-title-row">
+                                <span class="trimester-title">${c.icon} ${c.label}</span>
+                                <span class="trimester-weeks-badge">${c.weeks}</span>
+                            </div>
+                            <div class="anc-due-total-row">
+                                <span class="trimester-stat-label">${c.dueLabel}</span>
+                                <span class="trimester-value">${c.due.toLocaleString()}</span>
+                            </div>
+                        </div>
+                        <div class="anc-due-split-row">
+                            <button type="button" class="anc-due-split-btn split-eligible ${trimesterFilter === eligKey ? 'active-anc-split' : ''}" data-trimester="${eligKey}" title="Filter ${c.ord} ANC due eligible for entry (no later ANC visit entered)">
+                                <span class="anc-due-split-label">Eligible for Entry (${c.ord})</span>
+                                <span class="anc-due-split-count">${c.elig.toLocaleString()}</span>
+                            </button>
+                            ${lockedBlock}
+                        </div>
+                    </div>
+                `;
+            }).join('');
 
             container.innerHTML = `
                 <div class="trimester-kpi-header">
@@ -5004,57 +5250,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${trimesterFilter !== null ? `<span style="color:#0284c7; font-weight:800; cursor:pointer;" id="clear-trimester-filter-btn">Clear ANC Due Filter ✖</span>` : ''}
                 </div>
                 <div class="trimester-kpi-grid anc-due-kpi-grid">
-                    <div class="trimester-kpi-card card-t1 ${trimesterFilter === 'anc1_due' ? 'active-trimester-filter' : ''}" data-trimester="anc1_due" title="Active pregnancies > 12 weeks GA with no 1st ANC visit (0–12 Wks)">
-                        <div class="trimester-title-row">
-                            <span class="trimester-title">1️⃣ 1st ANC due</span>
-                            <span class="trimester-weeks-badge">0–12 Wks</span>
-                        </div>
-                        <div class="trimester-val-row">
-                            <div class="trimester-stat-col">
-                                <span class="trimester-stat-label">Due (&gt;12w)</span>
-                                <span class="trimester-value">${due1.toLocaleString()}</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="trimester-kpi-card card-t2 ${trimesterFilter === 'anc2_due' ? 'active-trimester-filter' : ''}" data-trimester="anc2_due" title="Active pregnancies > 26 weeks GA with no 2nd ANC visit (13–26 Wks)">
-                        <div class="trimester-title-row">
-                            <span class="trimester-title">2️⃣ 2nd ANC due</span>
-                            <span class="trimester-weeks-badge">13–26 Wks</span>
-                        </div>
-                        <div class="trimester-val-row">
-                            <div class="trimester-stat-col">
-                                <span class="trimester-stat-label">Due (&gt;26w)</span>
-                                <span class="trimester-value">${due2.toLocaleString()}</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="trimester-kpi-card card-t3 ${trimesterFilter === 'anc3_due' ? 'active-trimester-filter' : ''}" data-trimester="anc3_due" title="Active pregnancies > 34 weeks GA with no 3rd ANC visit (27–34 Wks)">
-                        <div class="trimester-title-row">
-                            <span class="trimester-title">3️⃣ 3rd ANC due</span>
-                            <span class="trimester-weeks-badge">27–34 Wks</span>
-                        </div>
-                        <div class="trimester-val-row">
-                            <div class="trimester-stat-col">
-                                <span class="trimester-stat-label">Due (&gt;34w)</span>
-                                <span class="trimester-value">${due3.toLocaleString()}</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="trimester-kpi-card card-t3 ${trimesterFilter === 'anc4_due' ? 'active-trimester-filter' : ''}" data-trimester="anc4_due" style="border-left-color:#be123c;" title="Active pregnancies ≥ 35 weeks GA with no 4th ANC visit (35–Delivery)">
-                        <div class="trimester-title-row">
-                            <span class="trimester-title">4️⃣ 4th ANC due</span>
-                            <span class="trimester-weeks-badge">35–Deliv.</span>
-                        </div>
-                        <div class="trimester-val-row">
-                            <div class="trimester-stat-col">
-                                <span class="trimester-stat-label">Due (≥35w)</span>
-                                <span class="trimester-value">${due4.toLocaleString()}</span>
-                            </div>
-                        </div>
-                    </div>
+                    ${cardsHtml}
                 </div>
             `;
 
@@ -5068,9 +5264,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
-            container.querySelectorAll('.trimester-kpi-card').forEach(card => {
-                card.addEventListener('click', () => {
-                    const t = card.getAttribute('data-trimester');
+            container.querySelectorAll('.anc-due-split-btn[data-trimester]').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const t = btn.getAttribute('data-trimester');
+                    trimesterFilter = (trimesterFilter === t) ? null : t;
+                    currentPage = 1;
+                    renderLineList();
+                    scrollToLinelistOnMobile();
+                });
+            });
+
+            container.querySelectorAll('.anc-due-card-head[data-trimester]').forEach(head => {
+                head.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const t = head.getAttribute('data-trimester');
                     trimesterFilter = (trimesterFilter === t) ? null : t;
                     currentPage = 1;
                     renderLineList();
